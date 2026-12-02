@@ -25,6 +25,18 @@ export interface ListItem {
   weekId: string | null;
 }
 
+// A dish a member wants to cook in a coming week. It waits here until a
+// week is planned, and that week's plan includes it.
+export interface DishWish {
+  id: number;
+  text: string;
+  addedBy: string;
+  addedAt: string;
+  status: ListStatus;
+  // The week that planned it.
+  weekId: string | null;
+}
+
 export type PantryStatus = "have" | "low" | "out";
 
 export interface PantryItem {
@@ -226,6 +238,14 @@ export class Store {
         status TEXT NOT NULL DEFAULT 'open',
         plan_id TEXT
       );
+      CREATE TABLE IF NOT EXISTS dish_wishes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        text TEXT NOT NULL,
+        added_by TEXT NOT NULL,
+        added_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        week_id TEXT
+      );
       CREATE TABLE IF NOT EXISTS products (
         code TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -391,6 +411,32 @@ export class Store {
   listItems(statuses: ListStatus[] = ["open"]): ListItem[] {
     const marks = statuses.map(() => "?").join(", ");
     return this.#db.prepare(`SELECT * FROM list_items WHERE status IN (${marks}) ORDER BY id`).all(...statuses).map(toListItem);
+  }
+
+  // Dish wishes
+
+  addDishWish(wish: { text: string; addedBy: string }): DishWish {
+    const added = toDishWish(this.#db.prepare(`INSERT INTO dish_wishes (text, added_by, added_at) VALUES (?, ?, ?) RETURNING *`).get(wish.text, wish.addedBy, now()));
+    this.logChange(wish.addedBy, `asked for the dish "${added.text}" in a coming week`);
+    return added;
+  }
+
+  dishWishes(statuses: ListStatus[] = ["open"]): DishWish[] {
+    const marks = statuses.map(() => "?").join(", ");
+    return this.#db.prepare(`SELECT * FROM dish_wishes WHERE status IN (${marks}) ORDER BY id`).all(...statuses).map(toDishWish);
+  }
+
+  // Ties an open wish to the week whose plan includes it.
+  planDishWish(id: number, weekId: string): void {
+    this.#db.prepare(`UPDATE dish_wishes SET status = 'planned', week_id = ? WHERE id = ? AND status = 'open'`).run(weekId, id);
+  }
+
+  removeDishWish(id: number, by: string): DishWish | null {
+    const row = this.#db.prepare(`UPDATE dish_wishes SET status = 'removed' WHERE id = ? AND status = 'open' RETURNING *`).get(id);
+    if (!row) return null;
+    const removed = toDishWish(row);
+    this.logChange(by, `no longer asks for the dish "${removed.text}"`);
+    return removed;
   }
 
   // `by` names the person making the change, for the change log; changes
@@ -651,6 +697,7 @@ export class Store {
       this.#db.prepare(`DELETE FROM week_items WHERE week_id = ?`).run(id);
       this.#db.prepare(`DELETE FROM dishes WHERE week_id = ?`).run(id);
       this.#db.prepare(`DELETE FROM weeks WHERE id = ?`).run(id);
+      this.#db.prepare(`UPDATE dish_wishes SET status = 'open', week_id = NULL WHERE status = 'planned' AND week_id = ?`).run(id);
     });
   }
 
@@ -702,10 +749,12 @@ export class Store {
     return this.#db.prepare(`SELECT * FROM weeks WHERE status = 'open' AND id < ?`).all(today).map(toWeek);
   }
 
-  // List items a week took on, sent back to the list (when the week is
-  // skipped or fails) or marked ordered (when its cart is filled).
+  // List items and dish wishes a week took on, sent back to wait for the
+  // next week (when the week is skipped or fails) or marked ordered (when
+  // its cart is filled).
   releaseListItems(weekId: string): void {
     this.#db.prepare(`UPDATE list_items SET status = 'open', plan_id = NULL WHERE status = 'planned' AND plan_id = ?`).run(weekId);
+    this.#db.prepare(`UPDATE dish_wishes SET status = 'open', week_id = NULL WHERE status = 'planned' AND week_id = ?`).run(weekId);
   }
 
   // Marks ordered every list item the week took on, whether it is still
@@ -718,6 +767,7 @@ export class Store {
             OR (status = 'open' AND id IN (SELECT list_item_id FROM week_items WHERE week_id = ? AND removed_at IS NULL AND list_item_id IS NOT NULL))`,
       )
       .run(weekId, weekId, weekId);
+    this.#db.prepare(`UPDATE dish_wishes SET status = 'ordered' WHERE status = 'planned' AND week_id = ?`).run(weekId);
   }
 
   updateWeek(id: string, patch: Partial<Pick<Week, "status" | "summary" | "notes" | "announcedVersion" | "sentAt" | "decidedBy" | "decidedAt" | "appliedAt" | "error">>): Week {
@@ -1025,6 +1075,11 @@ const round = (n: number) => Math.round(n * 100) / 100;
 // "2 x milk (lactose free)" for the change log.
 function describe(i: ListItem): string {
   return `${i.quantity ? `${i.quantity} x ` : ""}${i.text}${i.note ? ` (${i.note})` : ""}`;
+}
+
+function toDishWish(r: Record<string, unknown> | undefined): DishWish {
+  if (!r) throw new Error("missing row");
+  return { id: Number(r.id), text: String(r.text), addedBy: String(r.added_by), addedAt: String(r.added_at), status: r.status as ListStatus, weekId: (r.week_id as string | null) ?? null };
 }
 
 function toListItem(r: Record<string, unknown> | undefined): ListItem {

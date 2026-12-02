@@ -239,6 +239,25 @@ Prices are in SEK. Verdicts compare today's price with what this household has s
   );
 
   if (!readOnly) server.registerTool(
+    "dish_wish_add",
+    {
+      description:
+        "Save a dish a member wants to cook in a coming week, when it cannot go into this week's shop: no week is planned yet, this week is already ordered, or they said next week or later. The planner makes it one of the dishes of the next week it plans, and it stays saved until a week with it is ordered.",
+      inputSchema: { text: z.string().min(1).describe("The dish as they asked for it, with any wishes: \"kroppkakor, gluten free\"") },
+    },
+    async ({ text: wish }) => text(store.addDishWish({ text: wish, addedBy: member })),
+  );
+
+  if (!readOnly) server.registerTool(
+    "dish_wish_remove",
+    {
+      description: "Take back a dish saved for a coming week, by its id from \"Dishes asked for in a coming week\".",
+      inputSchema: { id: z.number().int() },
+    },
+    async ({ id }) => text(store.removeDishWish(id, member) ? `Removed dish wish ${id}` : `Dish wish ${id} is not waiting any more`),
+  );
+
+  if (!readOnly) server.registerTool(
     "dish_remove",
     {
       description: "Remove a dish from this week's shop, with the ingredients bought for it. Requests stay. One dish per message: for several or all new dishes, ask for a redraft instead.",

@@ -4,7 +4,7 @@ import { runClaude } from "../core/claude.ts";
 import type { Context } from "../core/context.ts";
 import { picksDishes, suggestionCount } from "../core/household.ts";
 import { knownFacts, needsCategory, productFacts, ruleProblems } from "../core/rules.ts";
-import type { ListItem, WeekItem } from "../core/store.ts";
+import type { DishWish, ListItem, WeekItem } from "../core/store.ts";
 import { recipeProblems } from "../recipes/check.ts";
 import { Recipe, recipeText } from "../recipes/recipe.ts";
 
@@ -28,6 +28,7 @@ const DraftOutput = z.object({
       why: z.string().default(""),
       origin: z.string().default(""),
       recipeId: z.number().int().default(0),
+      wishId: z.number().int().default(0),
       // Checked with recipeProblems, which says what to fix in words the
       // planner can act on, rather than parsed here.
       recipe: z.unknown().optional(),
@@ -71,9 +72,10 @@ const DRAFT_SCHEMA = {
           why: { type: "string", description: "Why this dish this week: offers used, flavour, protein" },
           origin: { type: "string", description: "For the wildcard dish only: the country it comes from. Empty for every other dish." },
           recipeId: { type: "integer", description: "Id of a known recipe this dish reuses as it is, or 0 for a new one" },
+          wishId: { type: "integer", description: "Id of the dish the household asked for that this dish is, or 0 for your own suggestion" },
           recipe: { ...RECIPE_SCHEMA, description: "The whole meal as ingredients and ordered steps, for the dish's portions. Leave out only when reusing a known recipe that has steps." },
         },
-        required: ["name", "portions", "why", "origin", "recipeId"],
+        required: ["name", "portions", "why", "origin", "recipeId", "wishId"],
       },
     },
     lines: {
@@ -111,6 +113,7 @@ Work like a careful, thrifty person who knows this household:
 - The pantry list is what the household has at home. Do not buy anything marked "have". Restock items marked "low" or "out" when they are needed this week or are a staple, and set restocks to the pantry entry's exact name.
 - Shop the sales: prefer dinners built around this week's offers, and stock up on staples whose price verdict is "great". Do not buy something just because it is on offer.
 - Every open shopping-list item must be covered by a line (listing its id in listItemIds) or appear in "skipped" with a reason. Items with a productCode are already pinned: use that product.
+- Every dish the household asked for is one of the week's dishes, cooked the way they asked and within the dietary rules: set its wishId to the id given, and say in why who asked for it. It takes the place of one of your own suggestions and is never the wildcard.
 - Use search_products to find real products and codes. Never invent a product code. Check sizes so quantities make sense for the number of people and leftovers.
 - Use comparePrice (price per kg or litre) to pick between similar products, and price_history or the verdict to judge an offer.
 - Mind multi-buy offers ("3 för 50"): only meet the quantity when the household will use it.
@@ -186,6 +189,8 @@ export function buildPrompt(ctx: Context, weekId: string, input: DraftInput): st
       ? list.map((i) => `- #${i.id} ${i.text}${i.quantity ? ` x ${i.quantity}` : ""}${i.note ? ` (${i.note})` : ""}${i.productCode ? ` [pinned ${i.productCode}]` : ""}, added by ${i.addedBy}`).join("\n")
       : "(empty)",
   ];
+  const wishes = openWishes(ctx, input);
+  if (wishes.length) lines.push("", "## Dishes the household asked for (each is one of this week's dishes)", ...wishes.map((w) => `- #${w.id} ${w.text}, asked for by ${w.addedBy}`));
   if (input.fixed.length) {
     lines.push("", "## Already in this week's shop (fixed)", ...input.fixed.map((i) => `- ${i.qty} x ${i.name ?? i.productCode} [${i.productCode}]${i.requestedBy ? `, asked for by ${i.requestedBy}` : ""}`));
   }
@@ -219,6 +224,12 @@ export function openRequests(ctx: Context, fixed: WeekItem[]): ListItem[] {
   return ctx.store.listItems().filter((i) => !inWeek.has(i.id));
 }
 
+// Dishes the household asked for that this draft must include: the open
+// wishes, as many as the draft has room for.
+export function openWishes(ctx: Context, input: DraftInput): DishWish[] {
+  return ctx.store.dishWishes().slice(0, dishesWanted(ctx, input));
+}
+
 // Drafts the week, checking the result and asking once more with the
 // problems spelled out when it falls short.
 export async function makeDraft(ctx: Context, weekId: string, input: DraftInput): Promise<Draft> {
@@ -245,7 +256,9 @@ export async function makeDraft(ctx: Context, weekId: string, input: DraftInput)
     // week at all.
     if (attempt >= 3 && parsed.success) {
       const kept = withoutBrokenLines(ctx, parsed.data);
-      if (!checkDraft(ctx, kept, input, { timing: false }).length) return kept;
+      // A dish the household asked for that could not be planned stays
+      // asked for, and waits for the next week.
+      if (!checkDraft(ctx, kept, input, { timing: false, wishes: false }).length) return kept;
     }
     if (attempt >= 3) throw new Error(`The planner's draft failed its checks three times: ${problems.join("; ")}`);
     prompt = [
@@ -262,7 +275,7 @@ export async function makeDraft(ctx: Context, weekId: string, input: DraftInput)
 
 // What is wrong with a draft, if anything: the checks that keep a broken
 // or half-finished plan from reaching the household.
-export function checkDraft(ctx: Context, d: Draft, input: DraftInput, { timing = true }: { timing?: boolean } = {}): string[] {
+export function checkDraft(ctx: Context, d: Draft, input: DraftInput, { timing = true, wishes = true }: { timing?: boolean; wishes?: boolean } = {}): string[] {
   const problems: string[] = [];
   const want = dishesWanted(ctx, input);
   if (/^\s*(draft|placeholder|todo|tbd)?\s*$/i.test(d.summary) || d.summary.trim().length < 20) problems.push("The summary is missing or a placeholder.");
@@ -297,6 +310,13 @@ export function checkDraft(ctx: Context, d: Draft, input: DraftInput, { timing =
   }
   const covered = new Set([...d.lines.flatMap((l) => l.listItemIds), ...d.skipped.map((s) => s.listItemId)]);
   for (const i of openRequests(ctx, input.fixed)) if (!covered.has(i.id)) problems.push(`List item #${i.id} (${i.text}) is neither bought nor skipped.`);
+  // Read again here rather than taken from the prompt, so a dish asked for
+  // while the draft was being written is caught and planned on the retry.
+  if (wishes) {
+    for (const w of openWishes(ctx, input)) {
+      if (!d.dishes.some((dish) => dish.wishId === w.id)) problems.push(`${w.addedBy} asked for the dish #${w.id} (${w.text}): make it one of the dishes, in place of one of your own suggestions, and set its wishId to ${w.id}.`);
+    }
+  }
   return problems;
 }
 
@@ -363,10 +383,19 @@ export function dishRecipeId(ctx: Context, dish: { name: string; recipeId?: numb
 export function writeDraft(ctx: Context, weekId: string, d: Draft): void {
   const { store } = ctx;
   const list = new Map(store.listItems().map((i) => [i.id, i]));
+  const wishes = new Map(store.dishWishes().map((w) => [w.id, w]));
   store.transaction(() => {
     const dishIds = d.dishes.map((dish) => {
       const recipeId = dishRecipeId(ctx, dish, "planner");
-      return store.addDish(weekId, { name: dish.name, portions: dish.portions, why: dish.why, recipeId, origin: dish.origin.trim() || null }, "planner").id;
+      const id = store.addDish(weekId, { name: dish.name, portions: dish.portions, why: dish.why, recipeId, origin: dish.origin.trim() || null }, "planner").id;
+      // A dish a member asked for is theirs: picked for them, so it is
+      // ordered and a redraft keeps it.
+      const wish = wishes.get(dish.wishId);
+      if (wish) {
+        store.planDishWish(wish.id, weekId);
+        store.pickDish(id, true, wish.addedBy);
+      }
+      return id;
     });
     for (const l of d.lines) {
       const listItem = l.listItemIds.map((id) => list.get(id)).find((i) => i !== undefined);

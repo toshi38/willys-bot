@@ -50,6 +50,7 @@ const snapshot = (): Snapshot => ({
   dishes: store.dishes(weekId),
   pantry: store.pantryItems(),
   list: store.listItems(["open", "planned"]).map((i) => ({ text: i.text, status: i.status })),
+  wishes: store.dishWishes().map((w) => w.text),
   preferences: ctx.household.preferences,
 });
 

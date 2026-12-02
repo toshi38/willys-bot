@@ -47,8 +47,8 @@ function goodDraft(listItemId: number): Draft {
   return {
     summary: "Two strong, lower calorie dishes built around this week's chicken and mince offers.",
     dishes: [
-      { name: "Chicken curry", portions: 6, why: "Thigh fillet on offer", origin: "", recipeId: 0, recipe },
-      { name: "Chili con carne", portions: 6, why: "Lean mince", origin: "", recipeId: 0, recipe: sampleRecipe(6, "mince") },
+      { name: "Chicken curry", portions: 6, why: "Thigh fillet on offer", origin: "", recipeId: 0, wishId: 0, recipe },
+      { name: "Chili con carne", portions: 6, why: "Lean mince", origin: "", recipeId: 0, wishId: 0, recipe: sampleRecipe(6, "mince") },
     ],
     lines: [
       { productCode: "SKYR_ST", qty: 1, reason: "Carin's skyr", dish: 0, listItemIds: [listItemId], restocks: "" },
@@ -190,6 +190,50 @@ test("skipping a week puts its list items back on the list, even two on one line
   assert.deepEqual(store.listItems(["planned"]).map((i) => i.id), [a.id, b.id]);
   await decide(ctx, store.week(WEEK)!, "skip", "carin@lau.engineering");
   assert.deepEqual(store.listItems().map((i) => i.id), [a.id, b.id]);
+});
+
+// A draft whose first dish is the one a member asked for.
+function wishDraft(listItemId: number, wishId: number): Draft {
+  const d = goodDraft(listItemId);
+  return { ...d, dishes: [{ ...d.dishes[0]!, wishId }, d.dishes[1]!] };
+}
+
+test("a dish asked for ahead of the week must be one of its dishes, and is picked for whoever asked", () => {
+  const { store, ctx } = setup();
+  const skyr = store.addListItem({ text: "skyr", addedBy: "Alex" });
+  const wish = store.addDishWish({ text: "chicken curry, extra hot", addedBy: "Alex" });
+  assert.deepEqual(checkDraft(ctx, goodDraft(skyr.id), noFixed), [`Alex asked for the dish #${wish.id} (chicken curry, extra hot): make it one of the dishes, in place of one of your own suggestions, and set its wishId to ${wish.id}.`]);
+  assert.deepEqual(checkDraft(ctx, goodDraft(skyr.id), noFixed, { wishes: false }), []);
+  assert.deepEqual(checkDraft(ctx, wishDraft(skyr.id, wish.id), noFixed), []);
+  store.claimWeek(WEEK);
+  writeDraft(ctx, WEEK, wishDraft(skyr.id, wish.id));
+  assert.deepEqual(store.dishes(WEEK).map((d) => d.pickedBy), ["Alex", null]);
+  assert.deepEqual(store.dishWishes(), []);
+  assert.deepEqual(store.dishWishes(["planned"]).map((w) => w.weekId), [WEEK]);
+});
+
+test("a dish asked for while the draft is being written fails the check, so the retry plans it", () => {
+  const { store, ctx } = setup();
+  const skyr = store.addListItem({ text: "skyr", addedBy: "Alex" });
+  const written = goodDraft(skyr.id);
+  assert.deepEqual(checkDraft(ctx, written, noFixed), []);
+  store.addDishWish({ text: "moussaka", addedBy: "Sam" });
+  assert.equal(checkDraft(ctx, written, noFixed).length, 1);
+});
+
+test("a dish asked for waits for the next week when its week is skipped, and is done when it is ordered", () => {
+  const { store, ctx } = setup();
+  const skyr = store.addListItem({ text: "skyr", addedBy: "Alex" });
+  const wish = store.addDishWish({ text: "chicken curry, extra hot", addedBy: "Alex" });
+  store.claimWeek(WEEK);
+  writeDraft(ctx, WEEK, wishDraft(skyr.id, wish.id));
+  store.releaseListItems(WEEK);
+  assert.deepEqual(store.dishWishes().map((w) => w.id), [wish.id]);
+  store.planDishWish(wish.id, WEEK);
+  store.orderListItems(WEEK);
+  assert.deepEqual(store.dishWishes(), []);
+  assert.deepEqual(store.dishWishes(["ordered"]).map((w) => w.id), [wish.id]);
+  assert.equal(store.removeDishWish(wish.id, "Alex"), null);
 });
 
 test("a filled cart marks every list item the week took on as ordered", () => {

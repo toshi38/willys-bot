@@ -124,7 +124,7 @@ function redraftSetup() {
 
 const draft = (over: Partial<Draft>): Draft => ({
   summary: "One bean dish next to the curry that stays, with eggs for breakfast.",
-  dishes: [{ name: "Bean stew", portions: 4, why: "Cheap", origin: "", recipeId: 0, recipe }],
+  dishes: [{ name: "Bean stew", portions: 4, why: "Cheap", origin: "", recipeId: 0, wishId: 0, recipe }],
   lines: [{ productCode: "BEANS_ST", qty: 2, reason: "Stew", dish: 1, listItemIds: [], restocks: "" }],
   skipped: [],
   notes: "",
@@ -155,7 +155,7 @@ test("a dish reusing a known recipe needs no recipe of its own, and lines must p
   const { store, ctx, input, eggs } = redraftSetup();
   const known = store.saveRecipe({ name: "Bean stew", ingredients: "beans", method: "cook", structured: recipe }, "planner");
   const reused = draft({
-    dishes: [{ name: "Bean stew", portions: 4, why: "Again", origin: "", recipeId: known.id }],
+    dishes: [{ name: "Bean stew", portions: 4, why: "Again", origin: "", recipeId: known.id, wishId: 0 }],
     skipped: [{ listItemId: eggs.id, reason: "None" }],
   });
   assert.deepEqual(checkDraft(ctx, reused, input), []);
@@ -175,7 +175,7 @@ function pickingSetup(plan: Record<string, unknown> = {}) {
   store.recordProduct(product("RICE_ST", "Ris", 30), "regular");
   return { store, ctx };
 }
-const dish = (name: string, origin = "") => ({ name, portions: 4, why: "Good", origin, recipeId: 0, recipe });
+const dish = (name: string, origin = "") => ({ name, portions: 4, why: "Good", origin, recipeId: 0, wishId: 0, recipe });
 const sixDishes = (wildcards: number) =>
   ["Chili", "Curry", "Stew", "Soup", "Bake", "Salad"].map((name, i) => dish(name, i < wildcards ? "Georgia" : ""));
 const linesFor = (n: number, qty = 1) => Array.from({ length: n }, (_, i) => ({ productCode: "BEANS_ST", qty, reason: "x", dish: i + 1, listItemIds: [], restocks: "" }));

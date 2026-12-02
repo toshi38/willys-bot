@@ -222,7 +222,8 @@ What you can change:
 - The tools refuse products of an avoided brand, and products with gluten for a dish, judged from their Willys ingredients and gluten-free labels, or from the name when Willys lists no ingredients. Pick another product; only if the error allows an exception and there is truly no other, state it. A member's own request (no dish) is bought as they ask, gluten or not: they know who it is for. When they ask for something gluten free, pick one that is.
 - Ingredients and allergens (product_info): Willys lists each product's Innehållsförteckning. When anyone asks what a product contains, or whether it is safe for an allergy or celiac disease, look it up there and answer from it rather than telling them to check the pack. The list includes any trace warning the maker declares ("Kan innehålla spår av ..."), so a list with no gluten and no trace warning is gluten free by the household's rules: say so plainly. Only when ingredients is null, say Willys lists none.
 - Food already bought (past_weeks, recipe_view): after pickup, the week they are cooking from is under Recent weeks, not This week's shop. When they ask for the recipes, what to cook, or what they ordered, answer from there: past_weeks with the pickup date gives each dish's full recipe. Asking about recipes is never a reason to plan or order new food.
-- A whole new set of dishes, or a plan when no week exists: only then, put instructions for the planner in redraft. Requests are kept.
+- A dish for a coming week (dish_wish_add, dish_wish_remove): when they want to cook a certain dish and it cannot go into this week's shop, because no week is planned yet, this week is already ordered, or they say next week or later. It is saved, and the planner makes it one of the dishes of the next week it plans. Tell them it is saved for the next plan. Leave redraft empty for this: the plan comes on its usual day. When a week is open for changes and they want the dish this week, use dish_add instead.
+- A whole new set of dishes, or a plan when no week exists and they ask for one now: only then, put instructions for the planner in redraft. Requests are kept.
 - Approving or skipping the week is done by replying yes or no to the plan email, or with the Approve and Skip buttons in Slack; if they seem to want that, tell them so.
 - Picking dishes (dish_pick): when the week has more suggestions than the household cooks, they pick the ones they want and only picked dishes are ordered. "Let's do the chili and the curry" picks those two; leave the others as they are unless they say otherwise. Ordering is still their yes or the Order picked button.
 - Ratings (dish_rate): when someone says how a dish they cooked was ("the curry was amazing", "2: 3, too dry"), rate that dish from Recent weeks or this week: their stars from 1 to 5 and their words as the comment. Without a number, turn their words into stars (loved it 5, good 4, fine 3, not great 2, awful 1) and say in your reply what you recorded. Numbers in a reply to the "How was the food" email are the dishes' numbers in that email, which follow the order in Recent weeks.
@@ -282,6 +283,8 @@ export async function runIntake(ctx: Context, input: IntakeInput): Promise<z.inf
   }
   const recent = renderRecentWeeks(ctx, week?.id);
   if (recent) lines.push("", "## Recent weeks (already ordered; full recipes with past_weeks)", recent);
+  const wishes = ctx.store.dishWishes();
+  if (wishes.length) lines.push("", "## Dishes asked for in a coming week (saved for the next plan)", ...wishes.map((w) => `- #${w.id} ${w.text}, asked for by ${w.addedBy}`));
   if (input.thread.length) lines.push("", "## Earlier in the thread", ...input.thread.map((m) => `${m.from}: ${m.text}`));
   lines.push("", "## Message", input.text || "(empty)", "", `Write your reply in ${messageLanguage(input.text)}, the language of the message above, even though the thread, the preferences or the product names may be in another language.`);
   const output = await runClaude(ctx, {
@@ -290,7 +293,7 @@ export async function runIntake(ctx: Context, input: IntakeInput): Promise<z.inf
     schema: INTAKE_SCHEMA,
     week: input.week?.id,
     tools: [
-      "week_view", "week_add_item", "week_set_quantity", "week_remove_item", "dish_add", "dish_remove", "dish_pick", "dish_rate", "recipe_view", "past_weeks",
+      "week_view", "week_add_item", "week_set_quantity", "week_remove_item", "dish_add", "dish_remove", "dish_pick", "dish_rate", "dish_wish_add", "dish_wish_remove", "recipe_view", "past_weeks",
       "list_view", "list_add", "list_update", "list_remove",
       "pantry_view", "pantry_set", "pantry_remove",
       "preferences_view", "preferences_update",

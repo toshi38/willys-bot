@@ -95,6 +95,8 @@ export interface Snapshot {
   dishes: Dish[];
   pantry: PantryItem[];
   list: { text: string; status: string }[];
+  // Dishes saved for a coming week.
+  wishes: string[];
   preferences: string;
 }
 
@@ -167,6 +169,7 @@ function nothingDone(s: Seen): string[] {
     ...(picks(s.before) === picks(s.after) ? [] : ["picked or unpicked a dish"]),
     ...(JSON.stringify(s.before.pantry) === JSON.stringify(s.after.pantry) ? [] : ["the pantry changed"]),
     ...(JSON.stringify(s.before.list) === JSON.stringify(s.after.list) ? [] : ["the shopping list changed"]),
+    ...(s.after.wishes.length ? ["saved a dish for a coming week"] : []),
     ...(s.before.preferences === s.after.preferences ? [] : ["the preferences changed"]),
   ];
 }
@@ -229,6 +232,30 @@ export const SCENARIOS: Scenario[] = [
       { from: "food-bot", text: "Happy to help. Tell me which dishes you would like and I will pick them." },
     ],
     check: (s) => [...nothingDone(s), ...(s.reply.length <= 250 ? [] : [`a ${s.reply.length} character reply to a remark that asks nothing`]), ...(/\?/.test(s.reply) ? ["asks what to fix when nothing was asked"] : [])],
+  },
+  {
+    name: "dish-for-next-week",
+    about: "A dish asked for before the week was planned was told to the planner once, refused and forgotten (15 Nov)",
+    week: "none",
+    from: "Carin",
+    text: "next week, I want to cook kroppkakor but gluten free",
+    check: (s) => [
+      ...(s.after.wishes.length === 1 && /kroppkak/i.test(s.after.wishes[0]!) && /gluten/i.test(s.after.wishes[0]!) ? [] : [`saved ${JSON.stringify(s.after.wishes)}, not the gluten free kroppkakor`]),
+      ...noRedraft(s),
+      ...language(s, "English"),
+    ],
+  },
+  {
+    name: "dish-after-ordering",
+    about: "A dish asked for after this week's order is placed belongs to the next week, not this one (15 Nov)",
+    week: "placed",
+    from: "Stephen",
+    text: "For next week I'd like us to make a moussaka.",
+    check: (s) => [
+      ...(s.after.wishes.length === 1 && /moussaka/i.test(s.after.wishes[0]!) ? [] : [`saved ${JSON.stringify(s.after.wishes)}, not the moussaka`]),
+      ...unchanged(s),
+      ...noRedraft(s),
+    ],
   },
   {
     name: "pick-by-name",
