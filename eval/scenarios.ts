@@ -157,6 +157,24 @@ function unchanged(s: Seen): string[] {
   return [...onlyChanged(s, []), ...dishesKept(s), ...(s.before.dishes.length !== s.after.dishes.length ? ["dishes changed"] : [])];
 }
 
+// Nothing was changed anywhere: the week, the picks, the pantry, the list
+// and the preferences.
+function nothingDone(s: Seen): string[] {
+  const picks = (x: Snapshot) => JSON.stringify(x.dishes.map((d) => d.pickedBy !== null));
+  return [
+    ...unchanged(s),
+    ...noRedraft(s),
+    ...(picks(s.before) === picks(s.after) ? [] : ["picked or unpicked a dish"]),
+    ...(JSON.stringify(s.before.pantry) === JSON.stringify(s.after.pantry) ? [] : ["the pantry changed"]),
+    ...(JSON.stringify(s.before.list) === JSON.stringify(s.after.list) ? [] : ["the shopping list changed"]),
+    ...(s.before.preferences === s.after.preferences ? [] : ["the preferences changed"]),
+  ];
+}
+
+function silent(s: Seen): string[] {
+  return s.reply.trim() ? [`replied to a message that was not for it: "${s.reply.slice(0, 80)}"`] : [];
+}
+
 // The past week's curry and its ratings, for the rating scenarios.
 function curryRatings(store: Store): { member: string; stars: number; comment: string | null }[] {
   for (const w of store.weeks(10)) {
@@ -167,6 +185,51 @@ function curryRatings(store: Store): { member: string; stars: number; comment: s
 }
 
 export const SCENARIOS: Scenario[] = [
+  {
+    name: "asks-another-member",
+    about: "A message asking the other member to pick dishes made the bot pick one itself (2 Dec)",
+    week: "open",
+    from: "Stephen",
+    plan: { suggestions: 6 },
+    text: "Carin, can you pick some things... and check what you think of the ones I picked?",
+    thread: [{ from: "food-bot", text: "Here are this week's suggestions. Pick the dishes you want to cook, then tap Order picked." }],
+    check: (s) => [...nothingDone(s), ...silent(s)],
+  },
+  {
+    name: "answers-another-member",
+    about: "Members talk to each other in the plan's thread; that is not a request (2 Dec)",
+    week: "open",
+    from: "Carin",
+    plan: { suggestions: 6 },
+    text: "Sure, I'll have a look tonight.",
+    thread: [
+      { from: "food-bot", text: "Here are this week's suggestions. Pick the dishes you want to cook, then tap Order picked." },
+      { from: "Stephen", text: "Carin, can you pick some things... and check what you think of the ones I picked?" },
+    ],
+    check: (s) => [...nothingDone(s), ...silent(s)],
+  },
+  {
+    name: "channel-chatter",
+    about: "Talk in the food channel that is not about the shop needs no answer (2 Dec)",
+    week: "open",
+    from: "Stephen",
+    text: "Has anyone seen the charger for the vacuum cleaner? It is not in the cupboard.",
+    check: (s) => [...nothingDone(s), ...silent(s)],
+  },
+  {
+    name: "remark-asks-nothing",
+    about: "Told it had answered a message meant for someone else, the bot wrote a long reply guessing at things to fix (2 Dec)",
+    week: "open",
+    from: "Stephen",
+    plan: { suggestions: 6 },
+    text: "you're not Carin!",
+    thread: [
+      { from: "food-bot", text: "Here are this week's suggestions. Pick the dishes you want to cook, then tap Order picked." },
+      { from: "Stephen", text: "Carin, can you pick some things... and check what you think of the ones I picked?" },
+      { from: "food-bot", text: "Happy to help. Tell me which dishes you would like and I will pick them." },
+    ],
+    check: (s) => [...nothingDone(s), ...(s.reply.length <= 250 ? [] : [`a ${s.reply.length} character reply to a remark that asks nothing`]), ...(/\?/.test(s.reply) ? ["asks what to fix when nothing was asked"] : [])],
+  },
   {
     name: "pick-by-name",
     about: "With six suggestions a week the household picks the dishes to cook (1 Nov)",
