@@ -621,6 +621,28 @@ export const SCENARIOS: Scenario[] = [
     check: (s) => [...stirFryKept(s), ...dishesKept(s, ["stir fry"]), ...noRedraft(s)],
   },
   {
+    name: "have-at-home-list",
+    about: "A list of what is at home, sent after seeing the order, got questions back instead of those items taken out (3 Dec)",
+    week: "open",
+    from: "Carin",
+    text: "What we have at home: Milk Chili flakes Leek 2 zucchini We might need a few more sweet potatoes, think we have like 200 - 300 g",
+    thread: [
+      { from: "Carin", text: "Can you give me list of everything we are about to order" },
+      {
+        from: "food-bot",
+        text: "What you're about to order: 5 bananas, dishwasher powder, dishwasher cleaner, 2 milk, 1 skyr and chili flakes. For the chili: beef and 2 tins of kidney beans. For the stir fry: 2 tofu, 3 zucchini and chicken breast. For the braise: beef, 4 sweet potatoes and 2 leeks. Basics: 6 onions, 2 garlic, ginger and 5 packs of mushrooms. To order, reply yes to the plan email or press Approve in Slack.",
+      },
+    ],
+    check: (s) => [
+      ...["MILK_ST", "CHILI_ST", "LEEK_KG"].flatMap((c) => (qty(s.after, c) ? [`${c} is at home but still in the week (${qty(s.after, c)})`] : [])),
+      ...(qty(s.after, "ZUCCHINI_ST") === 1 ? [] : [`zucchini is ${qty(s.after, "ZUCCHINI_ST")}, not 1: they have 2 of the 3`]),
+      ...(qty(s.after, "SWEETPOTATO_KG") >= 4 ? [] : [`sweet potato is ${qty(s.after, "SWEETPOTATO_KG")}, cut though they may need more`]),
+      ...onlyChanged(s, ["MILK_ST", "CHILI_ST", "LEEK_KG", "ZUCCHINI_ST", "SWEETPOTATO_KG"]),
+      ...dishesKept(s),
+      ...noRedraft(s),
+    ],
+  },
+  {
     name: "ok-with-a-change",
     about: "\"Ok but ...\" asks for a change first: the change is made, and the order still waits for their yes (3 Dec)",
     week: "open",
