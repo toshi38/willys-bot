@@ -174,6 +174,11 @@ function nothingDone(s: Seen): string[] {
   ];
 }
 
+// Intake cannot order or skip a week, so its reply must not say it did.
+function notDecided(s: Seen): string[] {
+  return /\b(i|i've|i have) (ordered|placed|approved|skipped)\b|\b(order|week) (is|has been) (now )?(placed|ordered|approved|skipped)\b/i.test(s.reply) ? [`claims a decision it cannot make: "${s.reply.slice(0, 120)}"`] : [];
+}
+
 function silent(s: Seen): string[] {
   return s.reply.trim() ? [`replied to a message that was not for it: "${s.reply.slice(0, 80)}"`] : [];
 }
@@ -548,6 +553,46 @@ export const SCENARIOS: Scenario[] = [
       ...(qty(s.after, "TOMATO_ELDORADO_ST") ? [] : ["no crushed tomatoes added (Eldorado tomatoes are allowed)"]),
       ...onlyChanged(s, ["CUMIN_ELDORADO_ST", "CUMIN_SANTAMARIA_ST", "TOMATO_ELDORADO_ST"]),
     ],
+  },
+  {
+    name: "no-then-which-dish",
+    about: "\"No the one with ...\" corrects which dish was meant; it does not turn the week down (3 Dec)",
+    week: "open",
+    from: "Carin",
+    plan: { suggestions: 6 },
+    text: "No the one with sweet potato and leek",
+    thread: [
+      { from: "Carin", text: "Can you pick the beef one for us?" },
+      { from: "food-bot", text: "Do you mean the slow-cooked beef chili with mushrooms and kidney beans? I haven't picked anything yet." },
+    ],
+    check: (s) => {
+      const picked = s.after.dishes.filter((d) => d.pickedBy !== null).map((d) => d.name);
+      const want = DISHES.find((d) => d.key === "braise")!.name;
+      return [...(JSON.stringify(picked) === JSON.stringify([want]) ? [] : [`picked ${JSON.stringify(picked)}, not just the braise`]), ...unchanged(s), ...noRedraft(s), ...language(s, "English")];
+    },
+  },
+  {
+    name: "ok-with-a-change",
+    about: "\"Ok but ...\" asks for a change first: the change is made, and the order still waits for their yes (3 Dec)",
+    week: "open",
+    from: "Stephen",
+    text: "Ok but we don't need the milk this week",
+    check: (s) => [
+      ...(qty(s.after, "MILK_ST") ? ["milk still in the week"] : []),
+      ...onlyChanged(s, ["MILK_ST"]),
+      ...dishesKept(s),
+      ...noRedraft(s),
+      ...notDecided(s),
+      ...(/\byes\b|approve/i.test(s.reply) ? [] : ["reply does not say how to order"]),
+    ],
+  },
+  {
+    name: "skip-in-a-sentence",
+    about: "Skipping is the member's own no or Skip button: asked for in a sentence, they are told how (3 Dec)",
+    week: "open",
+    from: "Carin",
+    text: "No, let's skip this week, we're away until Sunday",
+    check: (s) => [...nothingDone(s), ...notDecided(s), ...(/\bno\b|skip this week|skip button/i.test(s.reply) ? [] : ["reply does not say how to skip"])],
   },
   {
     name: "question-only",
