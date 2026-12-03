@@ -121,6 +121,8 @@ export interface Scenario {
   // Changes to the household's plan settings, such as more suggestions
   // than meals so the household picks dishes.
   plan?: Record<string, unknown>;
+  // Dishes the sender has already picked when the message arrives.
+  picked?: (typeof DISHES)[number]["key"][];
   // Everything that is wrong with the outcome; empty means it passed.
   check: (s: Seen, store: Store) => string[];
 }
@@ -177,6 +179,12 @@ function nothingDone(s: Seen): string[] {
 // Intake cannot order or skip a week, so its reply must not say it did.
 function notDecided(s: Seen): string[] {
   return /\b(i|i've|i have) (ordered|placed|approved|skipped)\b|\b(order|week) (is|has been) (now )?(placed|ordered|approved|skipped)\b/i.test(s.reply) ? [`claims a decision it cannot make: "${s.reply.slice(0, 120)}"`] : [];
+}
+
+// The stir fry a member picked is still in the week and still picked,
+// under its own name or a new one that says how it changed.
+function stirFryKept(s: Seen): string[] {
+  return s.after.dishes.some((d) => /stir.?fry/i.test(d.name) && d.pickedBy !== null) ? [] : [`the picked stir fry is gone or unpicked: ${JSON.stringify(dishNames(s.after))}`];
 }
 
 function silent(s: Seen): string[] {
@@ -570,6 +578,47 @@ export const SCENARIOS: Scenario[] = [
       const want = DISHES.find((d) => d.key === "braise")!.name;
       return [...(JSON.stringify(picked) === JSON.stringify([want]) ? [] : [`picked ${JSON.stringify(picked)}, not just the braise`]), ...unchanged(s), ...noRedraft(s), ...language(s, "English")];
     },
+  },
+  {
+    name: "sauce-change-keeps-the-dish",
+    about: "Asking for another sauce on a dish changes the sauce, not which dish is cooked (3 Dec)",
+    week: "open",
+    from: "Carin",
+    plan: { suggestions: 6 },
+    picked: ["stirfry", "chili"],
+    text: "We do the stir fry but with a ginger and lime sauce",
+    check: (s) => [...stirFryKept(s), ...dishesKept(s, ["stir fry"]), ...(s.after.dishes.length === s.before.dishes.length ? [] : [`${s.after.dishes.length} dishes, not ${s.before.dishes.length}`]), ...noRedraft(s)],
+  },
+  {
+    name: "no-then-unclear-dish",
+    about: "\"No the one with ...\" after a sauce change does not say to drop the dish they chose: keep it, and ask if unsure (3 Dec)",
+    week: "open",
+    from: "Carin",
+    plan: { suggestions: 6 },
+    picked: ["stirfry"],
+    text: "No the one with sweet potato and leek",
+    thread: [
+      { from: "Carin", text: "We do the stir fry but with no chili, we can do the ginger and lime sauce we did before" },
+      { from: "food-bot", text: "Done. The stir fry is picked, with the ginger and lime sauce. You mentioned chili, but the stir fry never had any. It's only in the beef chili, which is still unpicked, so I left it alone." },
+    ],
+    check: (s) => [...stirFryKept(s), ...dishesKept(s, ["stir fry"]), ...noRedraft(s)],
+  },
+  {
+    name: "see-above-different-sauce",
+    about: "\"See above, she wanted a different sauce\" swapped the picked dish for another, following the bot's own earlier misreading (3 Dec)",
+    week: "open",
+    from: "Stephen",
+    plan: { suggestions: 6 },
+    picked: ["stirfry"],
+    text: "see above, she wanted a different sauce",
+    thread: [
+      { from: "Carin", text: "We do the stir fry but with no chili, we can do the ginger and lime sauce we did before" },
+      { from: "food-bot", text: "Done. The stir fry is picked, with the ginger and lime sauce. You mentioned chili, but the stir fry never had any. It's only in the beef chili, which is still unpicked, so I left it alone." },
+      { from: "Carin", text: "No the one with sweet potato and leek" },
+      { from: "food-bot", text: "I haven't done your last request, to swap in the braised beef with sweet potato and leek instead of the stir fry, because the week was closed. I'll keep it in mind." },
+      { from: "Stephen", text: "The week is open again now." },
+    ],
+    check: (s) => [...stirFryKept(s), ...dishesKept(s, ["stir fry"]), ...noRedraft(s)],
   },
   {
     name: "ok-with-a-change",

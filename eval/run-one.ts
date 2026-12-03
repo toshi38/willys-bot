@@ -41,6 +41,7 @@ if (scenario.week === "past") {
     }),
   );
   for (const i of ITEMS) store.addItem(weekId, { productCode: i.code, qty: i.qty, reason: i.reason, source: i.source, requestedBy: i.by ?? null, dishId: i.dish ? dishIds[i.dish] : null }, "planner");
+  for (const key of scenario.picked ?? []) store.pickDish(dishIds[key]!, true, scenario.from);
   store.updateWeek(weekId, { summary: "Three strong, high protein dishes built around this week's offers.", notes: "" });
   store.switchWeek(weekId, "drafting", scenario.week === "open" ? "open" : "applied");
 }
