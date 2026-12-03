@@ -68,15 +68,17 @@ const order =
 const started = Date.now();
 let reply = "";
 let redraft = "";
+let decision = "";
 let error: string | null = null;
 try {
   const out = await runIntake(ctx, { name: scenario.from, via: "slack", subject: "", text: scenario.text, week, order, thread: scenario.thread ?? [] });
   reply = out.reply;
   redraft = out.redraft;
+  decision = out.decision;
 } catch (err) {
   error = err instanceof Error ? err.message : String(err);
 }
 const after = snapshot();
-const failures = error ? [`the run failed: ${error}`] : scenario.check({ before, after, reply, redraft }, store);
+const failures = error ? [`the run failed: ${error}`] : scenario.check({ before, after, reply, redraft, decision }, store);
 console.log(JSON.stringify({ name, pass: failures.length === 0, failures, reply, redraft, ms: Date.now() - started }));
 ctx.close();

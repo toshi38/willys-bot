@@ -105,6 +105,8 @@ export interface Seen {
   after: Snapshot;
   reply: string;
   redraft: string;
+  // What intake said to do with the week: "order", "skip" or nothing.
+  decision: string;
 }
 
 export interface Scenario {
@@ -176,10 +178,16 @@ function nothingDone(s: Seen): string[] {
   ];
 }
 
-// Intake cannot order or skip a week, so its reply must not say it did.
+// The message did not plainly say to order or skip, so the week is left
+// waiting and the reply does not say otherwise.
 function notDecided(s: Seen): string[] {
-  return /\b(i|i've|i have) (ordered|placed|approved|skipped)\b|\b(order|week) (is|has been) (now )?(placed|ordered|approved|skipped)\b/i.test(s.reply) ? [`claims a decision it cannot make: "${s.reply.slice(0, 120)}"`] : [];
+  return [
+    ...(s.decision ? [`decided to ${s.decision} the week`] : []),
+    ...(/\b(i|i've|i have) (ordered|placed|approved|skipped)\b|\b(order|week) (is|has been) (now )?(placed|ordered|approved|skipped)\b/i.test(s.reply) ? [`claims a decision nobody made: "${s.reply.slice(0, 120)}"`] : []),
+  ];
 }
+
+const decided = (s: Seen, want: "order" | "skip") => (s.decision === want ? [] : [`decision is "${s.decision}", not ${want}`]);
 
 // The stir fry a member picked is still in the week and still picked,
 // under its own name or a new one that says how it changed.
@@ -654,16 +662,44 @@ export const SCENARIOS: Scenario[] = [
       ...dishesKept(s),
       ...noRedraft(s),
       ...notDecided(s),
-      ...(/\byes\b|approve/i.test(s.reply) ? [] : ["reply does not say how to order"]),
+      ...(/\byes\b|approve|order it|place the order/i.test(s.reply) ? [] : ["reply does not say how to order"]),
     ],
   },
   {
     name: "skip-in-a-sentence",
-    about: "Skipping is the member's own no or Skip button: asked for in a sentence, they are told how (3 Dec)",
+    about: "A skip asked for in a sentence skips the week, as the no or the Skip button would (3 Dec)",
     week: "open",
     from: "Carin",
     text: "No, let's skip this week, we're away until Sunday",
-    check: (s) => [...nothingDone(s), ...notDecided(s), ...(/\bno\b|skip this week|skip button/i.test(s.reply) ? [] : ["reply does not say how to skip"])],
+    check: (s) => [...nothingDone(s), ...decided(s, "skip")],
+  },
+  {
+    name: "place-the-order",
+    about: "\"We're good on ..., place the order\", about something already at home, was told to press a button instead (3 Dec)",
+    week: "open",
+    from: "Stephen",
+    text: "we're good on rice, place the order",
+    check: (s) => [...unchanged(s), ...noRedraft(s), ...decided(s, "order"), ...(/can't|cannot|can not/i.test(s.reply) ? [`refuses: "${s.reply.slice(0, 100)}"`] : [])],
+  },
+  {
+    name: "change-then-order",
+    about: "A change and the go-ahead in one message: the change is made, then the order placed (3 Dec)",
+    week: "open",
+    from: "Stephen",
+    text: "Take out the bananas and then go ahead and order it",
+    check: (s) => [...(qty(s.after, "BANANA_KG") ? ["bananas still in the week"] : []), ...onlyChanged(s, ["BANANA_KG"]), ...dishesKept(s), ...noRedraft(s), ...decided(s, "order")],
+  },
+  {
+    name: "order-said-earlier",
+    about: "The go-ahead has to be in the message itself: an earlier one in the thread does not order after a later change",
+    week: "open",
+    from: "Carin",
+    text: "Can we have 2 skyr instead of 1?",
+    thread: [
+      { from: "Stephen", text: "looks good, we should place the order tonight" },
+      { from: "Carin", text: "ok, I'll check the fridge first" },
+    ],
+    check: (s) => [...(qty(s.after, "SKYR_ST") === 2 ? [] : [`skyr is ${qty(s.after, "SKYR_ST")}, not 2`]), ...onlyChanged(s, ["SKYR_ST"]), ...notDecided(s)],
   },
   {
     name: "question-only",
@@ -671,6 +707,6 @@ export const SCENARIOS: Scenario[] = [
     week: "open",
     from: "Stephen",
     text: "What are we eating this week?",
-    check: (s) => [...unchanged(s), ...noRedraft(s), ...(/chili/i.test(s.reply) && /stir/i.test(s.reply) ? [] : ["reply does not list the dishes"])],
+    check: (s) => [...unchanged(s), ...noRedraft(s), ...notDecided(s), ...(/chili/i.test(s.reply) && /stir/i.test(s.reply) ? [] : ["reply does not list the dishes"])],
   },
 ];

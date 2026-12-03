@@ -132,6 +132,44 @@ describe("the weekly cycle", () => {
     assert.equal(env.claudeLog().length, 1, "no Claude run for a plain yes");
   });
 
+  test("a change and \"place the order\" in one Slack message makes the change, then orders", async () => {
+    await plannedWeek(env);
+    const beans = row<{ id: number }>(env, `SELECT id FROM week_items WHERE product_code = 'BEANS_ST'`);
+    env.claude([{ calls: [{ tool: "week_remove_item", args: { itemId: beans.id } }], output: { reply: "Removed the beans. Placing the order now.", redraft: "", decision: "order", summary: "removed beans, order" } }]);
+    const res = await slack(env, { type: "message", from: stephen, text: "we have beans, place the order", where: where(), thread: [] });
+    assert.match(res.reply ?? "", /^Removed the beans\. Placing the order now\./);
+    assert.deepEqual(Object.fromEntries(env.willys.cart), { CHICKEN_ST: 2, BEEF_ST: 2, RICE_ST: 1, MILK_ST: 2 });
+    assert.deepEqual({ ...row<object>(env, `SELECT status, decided_by FROM weeks WHERE id = ?`, WEEK) }, { status: "applied", decided_by: "stephen@test.example" });
+    assert.ok(env.gateway.posts.some((p) => p.text.startsWith("**Pickup booked**")));
+  });
+
+  test("a skip asked for in a sentence skips the week; a message that decides nothing leaves it waiting", async () => {
+    await plannedWeek(env);
+    env.claude([
+      { output: { reply: "The curry is the chicken one.", redraft: "", summary: "question" } },
+      { output: { reply: "Skipping this week.", redraft: "", decision: "skip", summary: "skip" } },
+    ]);
+    await slack(env, { type: "message", from: stephen, text: "No idea which one is the curry?", where: where(), thread: [] });
+    assert.equal(row<{ status: string }>(env, `SELECT status FROM weeks WHERE id = ?`, WEEK).status, "open");
+    await slack(env, { type: "message", from: stephen, text: "No, let's skip this week, we're away", where: where(), thread: [] });
+    assert.deepEqual({ ...row<object>(env, `SELECT status, decided_by FROM weeks WHERE id = ?`, WEEK) }, { status: "skipped", decided_by: "stephen@test.example" });
+    assert.equal(env.willys.cart.size, 0);
+  });
+
+  test("\"order it\" in an email that also asks for a change orders after the change", async () => {
+    await plannedWeek(env);
+    const { token } = row<{ token: string }>(env, `SELECT token FROM weeks WHERE id = ?`, WEEK);
+    await env.wb(["inbox"]);
+    const beans = row<{ id: number }>(env, `SELECT id FROM week_items WHERE product_code = 'BEANS_ST'`);
+    env.claude([{ calls: [{ tool: "week_remove_item", args: { itemId: beans.id } }], output: { reply: "Removed the beans. Placing the order now.", redraft: "", decision: "order", summary: "removed beans, order" } }]);
+    env.resend.receive({ id: "m1", from: "Carin <carin@test.example>", subject: `Re: Willys order [wb:${token}]`, text: "Drop the beans and order it please" });
+    const res = await env.wb(["inbox"]);
+    assert.equal(res.code, 0, res.stderr);
+    assert.deepEqual({ ...row<object>(env, `SELECT status, decided_by FROM weeks WHERE id = ?`, WEEK) }, { status: "applied", decided_by: "carin@test.example" });
+    assert.equal(env.willys.cart.has("BEANS_ST"), false);
+    assert.equal(env.willys.cart.size, 4);
+  });
+
   test("email from a stranger or an unverified sender changes nothing and gets no answer", async () => {
     await plannedWeek(env);
     await env.wb(["inbox"]);
@@ -410,6 +448,15 @@ describe("picking from more suggestions than the household cooks, and rating wha
     assert.deepEqual(Object.fromEntries(env.willys.cart), { BEEF_ST: 2, BEANS_ST: 2, RICE_ST: 1, MILK_ST: 2 }, "the curry's chicken is not bought; basics and requests are");
     assert.ok(row<{ removed_at: string }>(env, `SELECT removed_at FROM dishes WHERE name = 'Chicken curry'`).removed_at);
     assert.equal(row<{ status: string }>(env, `SELECT status FROM weeks WHERE id = ?`, WEEK).status, "applied");
+  });
+
+  test("\"place the order\" with nothing picked orders nothing and says to pick first", async () => {
+    await plannedWeek(env);
+    env.claude([{ output: { reply: "Placing the order now.", redraft: "", decision: "order", summary: "order" } }]);
+    const res = await slack(env, { type: "message", from: stephen, text: "place the order", where: where(), thread: [] });
+    assert.match(res.reply ?? "", /Pick the dishes you want to cook first/);
+    assert.equal(row<{ status: string }>(env, `SELECT status FROM weeks WHERE id = ?`, WEEK).status, "open");
+    assert.equal(env.willys.cart.size, 0);
   });
 
   test("a reply of numbers picks dishes, and with yes orders them, without asking Claude", async () => {

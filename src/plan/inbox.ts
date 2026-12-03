@@ -170,6 +170,8 @@ async function handleEmail(ctx: Context, email: ReceivedEmail, name: string, fro
       if (!result.done) reply = `${reply}\n\n(I could not start new dishes: ${result.message}.)`.trim();
     });
   }
+  const asked = askedDecision(ctx, week, outcome);
+  if (asked && "problem" in asked) reply = `${reply}\n\n${asked.problem}`.trim();
   let shown = false;
   if (week && !outcome.redraft) {
     await settle("updating", async () => {
@@ -183,12 +185,27 @@ async function handleEmail(ctx: Context, email: ReceivedEmail, name: string, fro
       tellHousehold(ctx, { subject: reSubject(email.subject), markdown: reply, inReplyTo: email.message_id }, `**${name} emailed:** ${quote(text)}\n\n${reply}`),
     );
   }
+  // A failed approval tells the household itself (see apply).
+  if (asked && "kind" in asked) await settle(asked.kind === "approve" ? "approving" : "skipping", async () => log.push(...(await decide(ctx, ctx.store.week(week!.id)!, asked.kind, from))));
   return log;
+}
+
+// What a decision in intake's answer comes to for a week: the decision to
+// act on, or the reason it cannot be acted on, to add to the reply. Nothing
+// when the answer decides nothing or the week is not waiting for a decision.
+export function askedDecision(ctx: Context, week: Week | null | undefined, outcome: { decision: string; redraft: string }): { kind: "approve" | "skip" } | { problem: string } | null {
+  if (!week || !outcome.decision || outcome.redraft) return null;
+  const now = ctx.store.week(week.id);
+  if (now?.status !== "open") return null;
+  if (outcome.decision === "skip") return { kind: "skip" };
+  const problem = pickProblem(ctx, now);
+  return problem ? { problem } : { kind: "approve" };
 }
 
 export const IntakeOutput = z.object({
   reply: z.string().default(""),
   redraft: z.string().default(""),
+  decision: z.enum(["", "order", "skip"]).catch("").default(""),
   summary: z.string().default("handled"),
 });
 
@@ -197,9 +214,10 @@ const INTAKE_SCHEMA = {
   properties: {
     reply: { type: "string", description: "Your answer to the household saying what you changed, or answering the question. Empty when the message asks nothing of you." },
     redraft: { type: "string", description: "Only when the person wants a whole new set of dishes, or a plan when none exists: instructions for the planner. Otherwise empty." },
+    decision: { type: "string", enum: ["", "order", "skip"], description: "Only when this message plainly tells you to place the order (order) or to skip the week (skip), and the week is waiting for a decision. Otherwise empty." },
     summary: { type: "string", description: "One line for the operator's log." },
   },
-  required: ["reply", "redraft", "summary"],
+  required: ["reply", "redraft", "decision", "summary"],
 };
 
 const SYSTEM_PROMPT = `You are food-bot, the assistant for a household's weekly grocery shop at Willys, a Swedish supermarket. A message from a household member has reached you, by email or in Slack. Read it first and decide what, if anything, it asks of you. When it asks for something, do that with your tools, then write a short, friendly reply.
@@ -225,7 +243,7 @@ What you can change:
 - Food already bought (past_weeks, recipe_view): after pickup, the week they are cooking from is under Recent weeks, not This week's shop. When they ask for the recipes, what to cook, or what they ordered, answer from there: past_weeks with the pickup date gives each dish's full recipe. Asking about recipes is never a reason to plan or order new food.
 - A dish for a coming week (dish_wish_add, dish_wish_remove): when they want to cook a certain dish and it cannot go into this week's shop, because no week is planned yet, this week is already ordered, or they say next week or later. It is saved, and the planner makes it one of the dishes of the next week it plans. Tell them it is saved for the next plan. Leave redraft empty for this: the plan comes on its usual day. When a week is open for changes and they want the dish this week, use dish_add instead.
 - A whole new set of dishes, or a plan when no week exists and they ask for one now: only then, put instructions for the planner in redraft. Requests are kept.
-- Approving or skipping the week is done by replying yes or no to the plan email, or with the Approve and Skip buttons in Slack. You cannot do either: if they seem to want that, tell them how, and never say the week is ordered or skipped when it is still waiting for them.
+- Ordering or skipping the week (decision): a week waiting for a decision is ordered by a member's yes or the Approve or Order picked button, and skipped by their no or the Skip button. When this message itself plainly tells you to place the order ("place the order", "order it", "go ahead and order") or to skip the week ("skip this week", "we do not need a shop this week"), first make any changes it also asks for, then set decision to order or skip. The order is placed, or the week skipped, right after your reply, and the household is told how it went: say that you are placing the order or skipping the week, never that it is done. Anything less plain is not a decision: "ok", "looks good" or "no" next to a request or a question, or something said earlier in the thread. Then leave decision empty, and when they seem to want to order or skip, tell them how. Never say the week is ordered or skipped when it is still waiting for them.
 - Picking dishes (dish_pick): when the week has more suggestions than the household cooks, they pick the ones they want and only picked dishes are ordered. "Let's do the chili and the curry" picks those two; leave the others as they are unless they say otherwise. Ordering is still their yes or the Order picked button.
 - A change to part of a dish (its sauce, a side, one ingredient) keeps that dish: change that part and leave the dish picked. It is never a reason to cook another dish instead.
 - A dish a member picked stays picked, and stays in the week, until a member plainly says to drop it or names the dish to cook instead of it. When a message could be about another dish than the one they picked ("no, the one with ..."), change no picks and no dishes: ask in one short question which dish they mean.

@@ -2,7 +2,7 @@ import type { Context } from "../core/context.ts";
 import { memberByLogin } from "../core/household.ts";
 import { classifyReply } from "../notify/email.ts";
 import { updateSlack } from "../notify/slack.ts";
-import { runIntake } from "./inbox.ts";
+import { askedDecision, runIntake } from "./inbox.ts";
 import { describePicks, parsePicks, picking, pickProblem, setPicks } from "./picks.ts";
 import { ratingButtons, ratingText } from "./survey.ts";
 import { editable, localDate, postChanges, toSlack } from "./week.ts";
@@ -143,6 +143,11 @@ async function respond(ctx: Context, req: SlackRequest): Promise<SlackResponse> 
     const { note } = await afterChange(ctx, week.id, order);
     if (note) reply = `${reply}\n\n${note}`.trim();
   }
+  // "Place the order" or "skip this week" in a sentence: decide() replaces
+  // the plan's post with the outcome, as the buttons do.
+  const asked = askedDecision(ctx, week, outcome);
+  if (asked && "problem" in asked) reply = `${reply}\n\n${asked.problem}`.trim();
+  if (asked && "kind" in asked) await decided(() => decide(ctx, store.week(week!.id)!, asked.kind, member.email));
   return { reply };
 }
 
