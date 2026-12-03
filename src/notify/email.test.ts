@@ -16,6 +16,17 @@ test("no and nej reject", () => {
   for (const t of ["no", "Nej tack", "skip this week"]) assert.equal(classifyReply(t).kind, "reject", t);
 });
 
+test("a reply that opens with yes or no and goes on to ask for something is a change request", () => {
+  for (const t of ["No the one with beets and parsnips", "no, swap the salmon for chicken", "Nej, ta bort mjölken", "ok but swap the pork for chicken", "Yes and add milk", "skip the fish this week", "stop buying skyr"]) {
+    assert.equal(classifyReply(t).kind, "change", t);
+  }
+});
+
+test("a courtesy word after the decision still decides", () => {
+  for (const t of ["yes please", "Ok, thanks!", "ja tack"]) assert.equal(classifyReply(t).kind, "approve", t);
+  for (const t of ["No thanks.", "no thank you", "skip it"]) assert.equal(classifyReply(t).kind, "reject", t);
+});
+
 test("free text is feedback for the planner", () => {
   const d = classifyReply("Less fish please, and we have guests on Saturday");
   assert.deepEqual(d, { kind: "change", feedback: "Less fish please, and we have guests on Saturday" });

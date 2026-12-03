@@ -165,14 +165,24 @@ export function planToken(subject: string): string | null {
 
 export type Decision = { kind: "approve" } | { kind: "reject" } | { kind: "change"; feedback: string };
 
-// The first word decides: yes/ok/ja approves, no/nej/stop rejects, anything
-// else is a change request handed back to the planner.
+const APPROVE = new Set(["yes", "yep", "ok", "okay", "approve", "approved", "ja", "japp", "kör", "godkänn", "godkänt", "👍"]);
+const REJECT = new Set(["no", "nope", "nej", "reject", "stop", "cancel", "skip", "avbryt"]);
+// Words that may follow the deciding word without making the reply about
+// something else: "yes please", "nej tack", "skip this week".
+const FILLER = new Set(["please", "thanks", "thank", "you", "tack", "snälla", "this", "week", "it", "veckan"]);
+
+// A reply decides the week only when the decision is all it says: yes/ok/ja
+// approves and no/nej/skip rejects, alone or with a courtesy word. Anything
+// longer, such as "no, the one with beets", is a change request handed back
+// to the planner, since ordering or skipping on a first word acts on a
+// message that asked for something else.
 export function classifyReply(text: string): Decision {
-  const first = text.trim().split(/\n/)[0]?.trim().toLowerCase() ?? "";
-  if (/^(yes|ok|okay|approve|approved|ja|japp|kör|godkänn|godkänt|👍)(?=$|[\s!.,])/u.test(first) && text.trim().split(/\n/).filter((l) => l.trim()).length === 1) {
-    return { kind: "approve" };
+  const lines = text.split(/\n/).filter((l) => l.trim());
+  const [first = "", ...rest] = lines.length === 1 ? lines[0]!.toLowerCase().split(/[\s!.,]+/u).filter(Boolean) : [];
+  if (rest.every((w) => FILLER.has(w))) {
+    if (APPROVE.has(first)) return { kind: "approve" };
+    if (REJECT.has(first)) return { kind: "reject" };
   }
-  if (/^(no|nej|reject|stop|cancel|skip|avbryt)\b/.test(first)) return { kind: "reject" };
   return { kind: "change", feedback: text.trim() };
 }
 
