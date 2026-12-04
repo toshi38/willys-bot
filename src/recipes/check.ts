@@ -1,4 +1,4 @@
-import { Recipe, type Step } from "./recipe.ts";
+import { Recipe, type Ingredient, type Step } from "./recipe.ts";
 
 // Checks on a recipe beyond its shape, so a planner's recipe can be sent
 // back with what to fix, and the cooking timeline the site shows.
@@ -80,6 +80,16 @@ export function lateHeat(r: Recipe, t: Timeline): { step: string; minutes: numbe
 
 const NEEDS_TIMER: Step["kind"][] = ["preheat", "simmer", "bake", "rest"];
 
+// Whether a step's text names a seasoning: its name or id as a word of its
+// own, so "salt" is found in "season with salt" and "salt it", and in the
+// Swedish "salta", but not in "unsalted" or "salted butter". Only asked of
+// ingredients without an amount (salt, pepper), which a step's text names
+// only when it adds them; an ingredient with an amount is often named in a
+// step that merely refers to it ("while the onion fries").
+function names(i: Ingredient, text: string): boolean {
+  return [i.name, i.id.replaceAll("-", " ")].some((n) => new RegExp(`(?<!\\p{L})${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[as]?(?!\\p{L})`, "iu").test(text));
+}
+
 // What is wrong with a recipe, each problem a sentence the planner can act
 // on. An empty list means it is fine to save and show. Without timing, the
 // order of the steps is not judged (idle waits, parts ready early, cutting
@@ -105,6 +115,9 @@ export function recipeProblems(input: unknown, { timing = true }: { timing?: boo
       const ing = ingredients.get(u.ingredient);
       if (!ing) problems.push(`${label} uses ${u.ingredient}, which is not an ingredient.`);
       else used.set(u.ingredient, (used.get(u.ingredient) ?? 0) + (u.qty ?? 0));
+    }
+    for (const i of r.ingredients) {
+      if (i.qty === undefined && !s.uses.some((u) => u.ingredient === i.id) && names(i, s.text)) problems.push(`${label} says to add ${i.id} but does not list it in uses.`);
     }
     if (s.passive && !s.timer) problems.push(`${label} is passive but has no timer.`);
     if (NEEDS_TIMER.includes(s.kind) && !s.timer) problems.push(`${label} (${s.kind}) needs a timer.`);

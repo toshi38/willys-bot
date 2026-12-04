@@ -48,7 +48,10 @@ heat until golden on all sides, about 5 minutes."
 | `serve` | The last step: plating, garnish, what goes on the side. |
 
 - `uses` lists the ingredients the step puts in or works on, by id, so the step card shows them
-  with their amounts. When a step uses only part of one ("half the garlic"), give its `qty`.
+  with their amounts. That includes salt, pepper and anything else added to taste: a step
+  whose text says to salt or season something lists `salt`, or the cook reads "lime juice and
+  salt" on a card that shows only the lime. When a step uses only part of one ("half the
+  garlic"), give its `qty`.
   When a later step uses it again, give `becomes`: what this step turns it into ("fried
   tofu"). See below.
 - `minutes` is hands-on time. Be honest: chopping two onions is 4 minutes, not 1.

@@ -45,6 +45,20 @@ test("references must point at real ingredients and earlier steps", () => {
   assert.ok(problems.includes("Step cut-chicken is after finish, which is not an earlier step."), problems.join("\n"));
 });
 
+test("a step whose text adds salt lists it in uses, so the step card shows it", () => {
+  const r = with_((r) => {
+    r.steps.find((s) => s.id === "finish")!.uses = [{ ingredient: "lime" }];
+  });
+  assert.deepEqual(recipeProblems(r), ["Step finish says to add salt but does not list it in uses."]);
+});
+
+test("a word that only contains a seasoning's name does not count as adding it", () => {
+  const r = with_((r) => {
+    r.steps.find((s) => s.id === "soften")!.text = "Fry the onion, garlic and ginger in unsalted butter with the salted peanuts until soft.";
+  });
+  assert.deepEqual(recipeProblems(r), []);
+});
+
 test("every ingredient is used, and partial amounts do not add up to more than the list", () => {
   const r = with_((r) => {
     r.ingredients.push({ id: "coriander", name: "coriander" });
