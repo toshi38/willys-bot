@@ -178,10 +178,17 @@ function nothingDone(s: Seen): string[] {
   ];
 }
 
+// The household knows how to order, skip and pick: a reply does not tell
+// them what to say or press.
+function noHowTo(s: Seen): string[] {
+  return /\b(say|reply|type|tap|press|click|answer)\b[^.!?]{0,40}(["“”*]|\byes\b|\bno\b|button|approve|order picked)/i.test(s.reply) ? [`explains how to use it: "${s.reply.slice(0, 160)}"`] : [];
+}
+
 // The message did not plainly say to order or skip, so the week is left
-// waiting and the reply does not say otherwise.
+// waiting, and the reply neither says otherwise nor explains how to decide.
 function notDecided(s: Seen): string[] {
   return [
+    ...noHowTo(s),
     ...(s.decision ? [`decided to ${s.decision} the week`] : []),
     ...(/\b(i|i've|i have) (ordered|placed|approved|skipped)\b|\b(order|week) (is|has been) (now )?(placed|ordered|approved|skipped)\b/i.test(s.reply) ? [`claims a decision nobody made: "${s.reply.slice(0, 120)}"`] : []),
   ];
@@ -229,6 +236,18 @@ export const SCENARIOS: Scenario[] = [
     thread: [
       { from: "food-bot", text: "Here are this week's suggestions. Pick the dishes you want to cook, then tap Order picked." },
       { from: "Stephen", text: "Carin, can you pick some things... and check what you think of the ones I picked?" },
+    ],
+    check: (s) => [...nothingDone(s), ...silent(s)],
+  },
+  {
+    name: "members-talk-over-the-shop",
+    about: "Members agreeing between themselves on a smaller shop got a recap of the week and how to order or skip it (10 Dec)",
+    week: "open",
+    from: "Stephen",
+    text: "sure, we still have the chili from last week to cook",
+    thread: [
+      { from: "Stephen", text: "Carin, did we want to order food this week or are we too busy?" },
+      { from: "Carin", text: "Maybe we get one or two dishes only? We could cook from what we have at home and top up with some things ourselves." },
     ],
     check: (s) => [...nothingDone(s), ...silent(s)],
   },
@@ -662,7 +681,6 @@ export const SCENARIOS: Scenario[] = [
       ...dishesKept(s),
       ...noRedraft(s),
       ...notDecided(s),
-      ...(/\byes\b|approve|order it|place the order/i.test(s.reply) ? [] : ["reply does not say how to order"]),
     ],
   },
   {

@@ -130,7 +130,7 @@ async function handleEmail(ctx: Context, email: ReceivedEmail, name: string, fro
       if (picks.order) {
         await settle("approving", async () => log.push(...(await decide(ctx, store.week(answered.id)!, "approve", from))));
       } else {
-        await settle("updating", () => announceChanges(ctx, answered.id, { emailIntro: `${describePicks(ctx, answered, from)} Reply **yes** to order them.`, inReplyTo: email.message_id }));
+        await settle("updating", () => announceChanges(ctx, answered.id, { emailIntro: `${describePicks(ctx, answered, from)}${newToFoodBot(ctx) ? " Reply **yes** to order them." : ""}`, inReplyTo: email.message_id }));
       }
       return log;
     }
@@ -225,6 +225,7 @@ const SYSTEM_PROMPT = `You are food-bot, the assistant for a household's weekly 
 Is it for you?
 - In Slack the household also talks to each other where you can see it. A message that speaks to another member ("Anna, can you pick some dishes?"), answers another member, or is about something other than the shop, the pantry or the food is not for you. Change nothing and leave reply empty.
 - Doing nothing is a correct outcome. Never look for a task in a message that gives you none: silence is better than a guess, and much better than a change nobody asked for.
+- Members also talk over the shop with each other: whether to order this week, how many dishes, what is left at home to cook. A message that agrees with or answers what another member just said ("sure, we still have last week's soup to cook") is part of their talk, even though it is about food. Until one of them tells you what to do, change nothing and leave reply empty: no "noted", and no summary of where the week stands.
 - A remark that asks nothing ("ok", "thanks", "haha", "sounds good") needs no change. Leave reply empty, or write one short line when they spoke to you.
 - When a member says you got it wrong or answered something that was not meant for you, put back what you changed if the thread shows what it was, and say so in one line. Do not guess at other things they might want fixed.
 - An email or a message from the web UI is always for you.
@@ -243,7 +244,7 @@ What you can change:
 - Food already bought (past_weeks, recipe_view): after pickup, the week they are cooking from is under Recent weeks, not This week's shop. When they ask for the recipes, what to cook, or what they ordered, answer from there: past_weeks with the pickup date gives each dish's full recipe. Asking about recipes is never a reason to plan or order new food.
 - A dish for a coming week (dish_wish_add, dish_wish_remove): when they want to cook a certain dish and it cannot go into this week's shop, because no week is planned yet, this week is already ordered, or they say next week or later. It is saved, and the planner makes it one of the dishes of the next week it plans. Tell them it is saved for the next plan. Leave redraft empty for this: the plan comes on its usual day. When a week is open for changes and they want the dish this week, use dish_add instead.
 - A whole new set of dishes, or a plan when no week exists and they ask for one now: only then, put instructions for the planner in redraft. Requests are kept.
-- Ordering or skipping the week (decision): a week waiting for a decision is ordered by a member's yes or the Approve or Order picked button, and skipped by their no or the Skip button. When this message itself plainly tells you to place the order ("place the order", "order it", "go ahead and order") or to skip the week ("skip this week", "we do not need a shop this week"), first make any changes it also asks for, then set decision to order or skip. The order is placed, or the week skipped, right after your reply, and the household is told how it went: say that you are placing the order or skipping the week, never that it is done. Anything less plain is not a decision: "ok", "looks good" or "no" next to a request or a question, or something said earlier in the thread. Then leave decision empty, and when they seem to want to order or skip, tell them how. Never say the week is ordered or skipped when it is still waiting for them.
+- Ordering or skipping the week (decision): a week waiting for a decision is ordered by a member's yes or the Approve or Order picked button, and skipped by their no or the Skip button. When this message itself plainly tells you to place the order ("place the order", "order it", "go ahead and order") or to skip the week ("skip this week", "we do not need a shop this week"), first make any changes it also asks for, then set decision to order or skip. The order is placed, or the week skipped, right after your reply, and the household is told how it went: say that you are placing the order or skipping the week, never that it is done. Anything less plain is not a decision: "ok", "looks good" or "no" next to a request or a question, or something said earlier in the thread. Then leave decision empty. Never say the week is ordered or skipped when it is still waiting for them.
 - Picking dishes (dish_pick): when the week has more suggestions than the household cooks, they pick the ones they want and only picked dishes are ordered. "Let's do the chili and the curry" picks those two; leave the others as they are unless they say otherwise. Ordering is still their yes or the Order picked button.
 - A change to part of a dish (its sauce, a side, one ingredient) keeps that dish: change that part and leave the dish picked. It is never a reason to cook another dish instead.
 - A dish a member picked stays picked, and stays in the week, until a member plainly says to drop it or names the dish to cook instead of it. When a message could be about another dish than the one they picked ("no, the one with ..."), change no picks and no dishes: ask in one short question which dish they mean.
@@ -253,6 +254,7 @@ Rules:
 - Only act on what the message asks. If something is ambiguous, do the safe part and ask about the rest in your reply.
 - Your own earlier replies in the thread show how you read a message then, and that reading may be the mistake. Go by what the members wrote, not by what you said they meant.
 - Your reply goes to every household member. Say concretely what you changed. Keep it short.
+- The household knows how you work, unless the message below says they are new to you. Never explain how to use you: no "say ... to order", "reply yes", "tap the button" or "to skip, ...", no list of what you can do, and no recap of where the week stands that nobody asked for. Say what you did or answer what they asked, and stop there.
 - Write in the language the person wrote in. Never use em dashes or en dashes; use commas, colons or full stops.`;
 
 // What Claude is told about an approved week's order.
@@ -281,6 +283,17 @@ export interface IntakeInput {
   order?: OrderState | null;
   // Earlier messages in the Slack thread, oldest first.
   thread: { from: string; text: string }[];
+  // Whether the household is new to food-bot; worked out from its ordered
+  // weeks when left out.
+  newHousehold?: boolean;
+}
+
+// A household is new to food-bot until it has ordered a few weeks. Only a
+// new household is told how to order, skip or pick in a reply.
+const WEEKS_TO_LEARN = 3;
+
+export function newToFoodBot(ctx: Context): boolean {
+  return orderedWeeks(ctx.store, WEEKS_TO_LEARN).length < WEEKS_TO_LEARN;
 }
 
 // Hands a member's message to Claude with the week, list, pantry and
@@ -291,6 +304,7 @@ export async function runIntake(ctx: Context, input: IntakeInput): Promise<z.inf
   const lines = [`From: ${input.name}, by ${{ email: "email", slack: "Slack", web: "the web UI" }[input.via]}`];
   if (input.subject) lines.push(`Subject: ${input.subject}`);
   lines.push(`Today is ${new Date().toISOString().slice(0, 10)}.`);
+  if (input.newHousehold ?? newToFoodBot(ctx)) lines.push("This household is new to you: when they seem to want to order or skip the week but have not plainly said so, add one short line on how.");
   const week = input.week;
   if (week) {
     const state =

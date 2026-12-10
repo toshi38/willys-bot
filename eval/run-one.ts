@@ -71,7 +71,7 @@ let redraft = "";
 let decision = "";
 let error: string | null = null;
 try {
-  const out = await runIntake(ctx, { name: scenario.from, via: "slack", subject: "", text: scenario.text, week, order, thread: scenario.thread ?? [] });
+  const out = await runIntake(ctx, { name: scenario.from, via: "slack", subject: "", text: scenario.text, week, order, thread: scenario.thread ?? [], newHousehold: false });
   reply = out.reply;
   redraft = out.redraft;
   decision = out.decision;

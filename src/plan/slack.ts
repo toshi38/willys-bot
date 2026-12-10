@@ -2,7 +2,7 @@ import type { Context } from "../core/context.ts";
 import { memberByLogin } from "../core/household.ts";
 import { classifyReply } from "../notify/email.ts";
 import { updateSlack } from "../notify/slack.ts";
-import { askedDecision, runIntake } from "./inbox.ts";
+import { askedDecision, newToFoodBot, runIntake } from "./inbox.ts";
 import { describePicks, parsePicks, picking, pickProblem, setPicks } from "./picks.ts";
 import { ratingButtons, ratingText } from "./survey.ts";
 import { editable, localDate, postChanges, toSlack } from "./week.ts";
@@ -110,7 +110,7 @@ async function respond(ctx: Context, req: SlackRequest): Promise<SlackResponse> 
       const reply = describePicks(ctx, inThread, member.email);
       if (!picks.order) {
         await announceChanges(ctx, inThread.id);
-        return { reply: `${reply} Tap Order picked or reply yes to order them.` };
+        return { reply: newToFoodBot(ctx) ? `${reply} Tap Order picked or reply yes to order them.` : reply };
       }
       await decided(() => decide(ctx, store.week(inThread.id)!, "approve", member.email));
       return { reply };

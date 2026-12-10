@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Context } from "../core/context.ts";
 import type { Household } from "../core/household.ts";
 import { Store } from "../core/store.ts";
-import { handleInbox, messageLanguage, redraftInstructions, renderRecentWeeks } from "./inbox.ts";
+import { handleInbox, messageLanguage, newToFoodBot, redraftInstructions, renderRecentWeeks } from "./inbox.ts";
 
 const household = {
   id: "test",
@@ -93,4 +93,21 @@ test("the intake prompt lists the weeks already ordered, without the week the me
 test("an empty redraft answer in any disguise does not start a redraft", () => {
   for (const raw of ["", '""', "''", " none ", "N/A", "null", "Inget."]) assert.equal(redraftInstructions(raw), "", JSON.stringify(raw));
   assert.equal(redraftInstructions('"Three new dishes, no chicken"'), "Three new dishes, no chicken");
+});
+
+test("a household is new to food-bot until it has ordered three weeks", () => {
+  const store = new Store(":memory:");
+  const ctx = { store, household } as unknown as Context;
+  const add = (id: string, status: "applied" | "skipped") => {
+    store.claimWeek(id);
+    store.switchWeek(id, "drafting", "open");
+    store.switchWeek(id, "open", status);
+  };
+  assert.equal(newToFoodBot(ctx), true);
+  add("2026-10-09", "applied");
+  add("2026-10-16", "skipped");
+  add("2026-10-23", "applied");
+  assert.equal(newToFoodBot(ctx), true, "a skipped week does not count");
+  add("2026-10-30", "applied");
+  assert.equal(newToFoodBot(ctx), false);
 });
