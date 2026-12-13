@@ -53,7 +53,10 @@ export function timeline(recipe: Recipe): Timeline {
       if (s.passive && !shared && !s.uses.some((u) => from.has(u.ingredient))) {
         needless.push({ step: s.id, waitsFor, minutes: start - free });
       }
-      const couldDo = recipe.steps.slice(i + 1).find((l) => l.kind !== "serve" && l.kind !== "assemble" && (l.after ?? []).every((a) => steps.has(a) && steps.get(a)!.end <= free));
+      // A passive part that would be done long before the wait is over
+      // (rice, in the first minutes of a long stew) is better left for later.
+      const tooEarly = (l: Step) => l.passive && l.kind !== "preheat" && l.kind !== "rest" && free + l.minutes + (l.timer?.minutes ?? 0) + 10 <= start;
+      const couldDo = recipe.steps.slice(i + 1).find((l) => l.kind !== "serve" && l.kind !== "assemble" && !tooEarly(l) && (l.after ?? []).every((a) => steps.has(a) && steps.get(a)!.end <= free));
       if (couldDo) idle.push({ step: s.id, waitsFor, minutes: start - free, couldDo: couldDo.id });
     }
     const handsOff = start + s.minutes;

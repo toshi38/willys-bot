@@ -47,6 +47,18 @@ test("a side that waits for the main to finish, though it takes nothing from it,
   assert.deepEqual(timeline({ ...example, steps: [preheat, bake, fish] }).needless, [], "a second tray waits for the oven");
 });
 
+test("a long simmer is not asked to take in a side that would be done long before it", () => {
+  // Rice goes on when the squash goes into a 60 minute stew for its last 18.
+  const r = structuredClone(example);
+  const at = r.steps.findIndex((s) => s.id === "curry");
+  const curry = r.steps[at]!;
+  curry.uses = curry.uses.filter((u) => u.ingredient !== "squash");
+  curry.timer = { minutes: 60, label: "Curry" };
+  r.steps.splice(at + 1, 0, { id: "squash", kind: "simmer", text: "Add the squash and simmer until soft.", uses: [{ ingredient: "squash" }, { ingredient: "chicken" }], minutes: 1, timer: { minutes: 18, label: "Squash" }, passive: true, after: ["curry"], heat: "low" });
+  r.steps.at(-1)!.after = ["squash", "rice"];
+  assert.deepEqual(recipeProblems(r), []);
+});
+
 test("a recipe that is not the right shape says which field is wrong", () => {
   const problems = recipeProblems({ ...example, steps: [{ id: "Bad Id", kind: "fry", text: "", minutes: 1 }] });
   assert.ok(problems.some((p) => p.startsWith("steps")), problems.join("\n"));
