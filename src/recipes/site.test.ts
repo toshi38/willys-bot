@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { leakProblems } from "./leaks.ts";
 import { fromText } from "./legacy.ts";
 import { Recipe } from "./recipe.ts";
-import { buildSite, cookData, dishSlugs, isoWeek, recipePage, slug, SiteConfig, SiteWeek, weekName, weekPage, weekRange } from "./site.ts";
+import { buildSite, concurrency, cookData, dishSlugs, isoWeek, recipePage, slug, SiteConfig, SiteWeek, weekName, weekPage, weekRange } from "./site.ts";
 import { Store } from "../core/store.ts";
 import { siteWeek } from "./export.ts";
 
@@ -99,9 +99,35 @@ test("a structured recipe shows its times, amounts, steps by kind and timers", (
   assert.match(html, /<span class="amt">1400 g<\/span><span><span class="n">chicken thigh fillets<\/span><span class="prep">, in bite-size pieces<\/span>/);
   assert.match(html, /<span class="amt">6 dl<\/span><span><span class="n">jasmine rice<\/span><span class="home">at home<\/span>/);
   assert.match(html, /<li class="k-simmer"><div class="num">5<\/div><div><div class="kind">Simmer <span>· Low heat<\/span><\/div>/);
-  assert.match(html, /<span class="tag">20 to 25 min, runs on its own<\/span>/);
+  assert.match(html, /<span class="tag">12 to 15 min, runs on its own<\/span>/);
   assert.match(html, /<a class="cta" href="cook\/">/);
   assert.match(html, /<div class="notes">Freezes well without the rice\.<\/div>/);
+});
+
+test("steps done at the same time say so on both sides", () => {
+  const html = recipePage(config, week, 0);
+  assert.match(html, /<span class="tag">10 to 12 min, do step 3 meanwhile<\/span>/);
+  assert.match(html, /<div class="num">3<\/div><div><div class="kind">Prep<\/div><div class="during">During step 2 \(Chicken\)<\/div>/);
+  assert.match(html, /<div class="during">During step 5 \(Curry\)<\/div><p>While the curry simmers, rinse the rice/);
+  assert.equal((html.match(/class="during"/g) ?? []).length, 2);
+
+  // A long simmer with three jobs in it, the last one a second timer that
+  // is still running with the first when the table is set.
+  const r = structuredClone(example);
+  const at = r.steps.findIndex((s) => s.id === "rice");
+  r.steps.splice(at, 0, { id: "wash", kind: "prep", text: "Wash up the board.", uses: [], minutes: 2 });
+  r.steps.splice(at + 2, 0, { id: "table", kind: "prep", text: "Set the table.", uses: [], minutes: 2 });
+  const c = concurrency(r, "en");
+  assert.equal(c[at - 1]!.meanwhile, "steps 6 to 8");
+  assert.equal(c[at + 2]!.during, "During step 5 (Curry) and step 7 (Rice)");
+  assert.equal(concurrency(r, "sv")[at + 2]!.during, "Under steg 5 (Curry) och steg 7 (Rice)");
+  assert.deepEqual(c[r.steps.length - 1], { during: "", meanwhile: "" });
+
+  const data = cookData(config, week, 0);
+  assert.equal(data.steps[1]!.whileRuns, "Start the timer and do step 3 while it runs.");
+  assert.equal(data.steps[2]!.during, "During step 2 (Chicken)");
+  assert.equal(data.steps[5]!.whileRuns, "This runs on its own: start the timer and carry on.");
+  assert.equal(cookData(config, week, 1).steps[0]!.during, "", "a recipe read from text has no timeline");
 });
 
 test("a recipe read from text has no time estimate but keeps its method's timers", () => {

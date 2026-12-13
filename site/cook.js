@@ -149,6 +149,7 @@
     }
     var s = data.steps[state.pos - 1];
     var html = '<div class="main"><span class="pill">' + esc(t.kinds[s.kind]) + (s.chips.length ? " · " + esc(s.chips.join(" · ")) : "") + "</span>" +
+      (s.during ? '<p class="during">' + esc(s.during) + "</p>" : "") +
       '<div class="big">' + esc(s.text) + "</div>";
     var waits = s.after.map(function (id) { return Cook.timerFor(state, id); }).filter(function (x) { return x && !x.ringing; });
     if (waits.length) {
@@ -156,7 +157,7 @@
         return esc(x.label) + ' <b data-left="' + esc(x.id) + '">' + Cook.clock(x.end - now) + "</b>";
       }).join(", ") + "</div>";
     }
-    if (s.timer && s.passive) html += '<p class="aside">' + esc(t.whileRuns) + "</p>";
+    if (s.timer && s.passive) html += '<p class="aside">' + esc(s.whileRuns) + "</p>";
     html += '</div><div class="side">';
     if (s.uses.length) html += '<ul class="uses">' + s.uses.map(function (l) { return "<li><span>" + l + "</span></li>"; }).join("") + "</ul>";
     var next = data.steps[state.pos];

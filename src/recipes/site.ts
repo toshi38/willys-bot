@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { timeline } from "./check.ts";
+import { overlaps, timeline } from "./check.ts";
 import { mentioned } from "./legacy.ts";
 import { amount, Recipe, type Ingredient, type Step } from "./recipe.ts";
 
@@ -79,6 +79,12 @@ export const STRINGS = {
     waitsFor: "Waits for",
     whileRuns: "This runs on its own: start the timer and carry on.",
     runsOnItsOwn: "runs on its own",
+    whileRunsDo: "Start the timer and do {steps} while it runs.",
+    meanwhileDo: "do {steps} meanwhile",
+    during: "During {steps}",
+    stepRef: "step {n} ({label})",
+    stepList: ["step {a}", "steps {a} and {b}", "steps {a} to {b}"],
+    and: "and",
     oven: "Oven",
     fan: "fan",
     heat: { low: "Low heat", medium: "Medium heat", high: "High heat" },
@@ -123,6 +129,12 @@ export const STRINGS = {
     waitsFor: "Väntar på",
     whileRuns: "Det här sköter sig självt: starta timern och fortsätt.",
     runsOnItsOwn: "sköter sig självt",
+    whileRunsDo: "Starta timern och gör {steps} under tiden.",
+    meanwhileDo: "gör {steps} under tiden",
+    during: "Under {steps}",
+    stepRef: "steg {n} ({label})",
+    stepList: ["steg {a}", "steg {a} och {b}", "steg {a} till {b}"],
+    and: "och",
     oven: "Ugn",
     fan: "varmluft",
     heat: { low: "Låg värme", medium: "Medelvärme", high: "Hög värme" },
@@ -243,6 +255,30 @@ function timerText(s: Step, lang: Language): string {
   return from < 60 && upTo < 60 ? `${from} ${t.to} ${upTo} ${t.min}` : `${minutes(from, lang)} ${t.to} ${minutes(upTo, lang)}`;
 }
 
+const joined = (parts: string[], and: string) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} ${and} ${parts.at(-1)}`);
+
+// What happens at the same time, in words, for each step. `during` is on a
+// step done while earlier timers run: "During step 2 (Beef)".
+// `meanwhile` is on a passive step, the steps to do while its timer runs:
+// "steps 3 and 4". Both are empty when there is nothing to say.
+export function concurrency(r: Recipe, lang: Language): { during: string; meanwhile: string }[] {
+  const t = STRINGS[lang];
+  const o = overlaps(r, timeline(r));
+  const list = (ns: number[]) => {
+    const [a, b] = [ns[0]! + 1, ns.at(-1)! + 1];
+    if (ns.length > 2 && b - a !== ns.length - 1) return joined(ns.map((n, i) => (i ? String(n + 1) : t.stepList[0].replace("{a}", String(n + 1)))), t.and);
+    return t.stepList[Math.min(ns.length, 3) - 1]!.replace("{a}", String(a)).replace("{b}", String(b));
+  };
+  return r.steps.map((_, i) => {
+    const d = o.during[i]!;
+    const refs = d.map((j) => t.stepRef.replace("{n}", String(j + 1)).replace("{label}", r.steps[j]!.timer!.label));
+    return {
+      during: d.length ? t.during.replace("{steps}", joined(refs, t.and)) : "",
+      meanwhile: o.meanwhile[i]!.length ? list(o.meanwhile[i]!) : "",
+    };
+  });
+}
+
 function chips(s: Step, lang: Language): string[] {
   const t = STRINGS[lang];
   return [s.oven ? `${t.oven} ${s.oven.celsius}°C${s.oven.fan ? `, ${t.fan}` : ""}` : "", s.heat ? t.heat[s.heat] : ""].filter(Boolean);
@@ -339,12 +375,16 @@ export function recipePage(config: SiteConfig, week: SiteWeek, index: number): s
     )
     .join("");
   const usesByStep = stepUses(r, lang);
+  const together = tl ? concurrency(r, lang) : null;
   const steps = r.steps
     .map((s, i) => {
       const uses = usesByStep[i]!.map((l) => `<li><span>${l}</span></li>`);
       const extra = chips(s, lang);
-      const tag = s.timer ? `<span class="tag">${esc(timerText(s, lang))}${s.passive ? `, ${esc(t.runsOnItsOwn)}` : ""}</span>` : "";
-      return `<li class="k-${s.kind}"><div class="num">${i + 1}</div><div><div class="kind">${esc(t.kinds[s.kind])}${extra.length ? ` <span>· ${esc(extra.join(" · "))}</span>` : ""}</div><p>${esc(s.text)}</p>${uses.length ? `<ul class="uses">${uses.join("")}</ul>` : ""}${tag}</div></li>`;
+      const c = together?.[i];
+      const then = c?.meanwhile ? t.meanwhileDo.replace("{steps}", c.meanwhile) : t.runsOnItsOwn;
+      const tag = s.timer ? `<span class="tag">${esc(timerText(s, lang))}${s.passive ? `, ${esc(then)}` : ""}</span>` : "";
+      const during = c?.during ? `<div class="during">${esc(c.during)}</div>` : "";
+      return `<li class="k-${s.kind}"><div class="num">${i + 1}</div><div><div class="kind">${esc(t.kinds[s.kind])}${extra.length ? ` <span>· ${esc(extra.join(" · "))}</span>` : ""}</div>${during}<p>${esc(s.text)}</p>${uses.length ? `<ul class="uses">${uses.join("")}</ul>` : ""}${tag}</div></li>`;
     })
     .join("");
   const stats = [
@@ -375,6 +415,7 @@ export function cookData(config: SiteConfig, week: SiteWeek, index: number) {
   const d = week.dishes[index]!;
   const r = d.recipe;
   const uses = stepUses(r, lang);
+  const together = d.fromText ? null : concurrency(r, lang);
   return {
     key: `${week.pickup}/${dishSlugs(week)[index]}`,
     name: d.name,
@@ -392,11 +433,13 @@ export function cookData(config: SiteConfig, week: SiteWeek, index: number) {
       passive: s.passive ?? false,
       after: s.after ?? [],
       chips: chips(s, lang),
+      during: together?.[n]!.during ?? "",
+      whileRuns: together?.[n]!.meanwhile ? t.whileRunsDo.replace("{steps}", together[n]!.meanwhile) : t.whileRuns,
     })),
     t: {
       min: t.min, done: t.done, start: t.start, next: t.next, nextStep: t.nextStep, beforeStart: t.beforeStart, stepOf: t.stepOf,
       equipment: t.equipment, ingredients: t.ingredients, timerRunning: t.timerRunning, timerDone: t.timerDone, nextTimer: t.nextTimer,
-      waitsFor: t.waitsFor, whileRuns: t.whileRuns, kinds: t.kinds,
+      waitsFor: t.waitsFor, kinds: t.kinds,
     },
   };
 }

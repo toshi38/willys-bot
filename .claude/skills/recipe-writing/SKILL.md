@@ -96,6 +96,11 @@ step's text: "Put the browned chicken back in", not "Add the chicken", which rea
 chicken from the packet. A part the cook adds fresh in two goes ("half the garlic" now, half
 later) has a `qty` on each step, and each shows its own amount.
 
+The site works out from the timers which steps overlap and says so on both sides: a passive
+step gets "do steps 3 and 4 meanwhile", and the steps done while its timer runs get "During
+step 2 (Beef)", with the timer's `label` in the brackets. So a passive step is only worth its
+name when the steps to do meanwhile come straight after it.
+
 The checker walks the steps with one cook. It flags a wait of 3 minutes or more where a later
 step could have been done instead, a passive part that is ready 10 minutes or more before
 the step that needs it, and 8 minutes or more of cutting before anything is on the heat when

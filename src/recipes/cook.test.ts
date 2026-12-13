@@ -87,6 +87,8 @@ test("a step shows its kind, heat, ingredients, the next step and its timer butt
   assert.match(html, /<span class="pill">Simmer · Low heat<\/span>/);
   assert.match(html, /<li><span><b>6 dl<\/b> jasmine rice/);
   assert.match(html, /This runs on its own/);
+  assert.match(html, /<p class="during">During step 5 \(Curry\)<\/p><div class="big">/);
+  assert.match(Cook.bodyHtml(data, { pos: pos("brown"), timers: [] }, 0), /<p class="aside">Start the timer and do step 3 while it runs\.<\/p>/);
   assert.match(html, /<p class="next-up"><b>Next<\/b>Squeeze the lime/);
   assert.match(html, /^<div class="main">.*<\/div><div class="side">.*<\/div>$/s, "the text and the ingredients are separate columns");
   assert.equal(Cook.goHtml(data, state), '<button class="go" data-act="go">Start rice timer <small>12 to 15 min</small></button>');

@@ -52,6 +52,23 @@ export function timeline(recipe: Recipe): Timeline {
   return { totalMinutes, activeMinutes: active, steps, idle, early };
 }
 
+// What the cook does at the same time, by step index. `during[i]` is the
+// earlier passive steps whose timers are still running when step i starts;
+// `meanwhile[j]` is the steps that start while passive step j's timer runs.
+export function overlaps(r: Recipe, t: Timeline): { during: number[][]; meanwhile: number[][] } {
+  const during: number[][] = r.steps.map(() => []);
+  const meanwhile: number[][] = r.steps.map(() => []);
+  r.steps.forEach((s, i) => {
+    const start = t.steps.get(s.id)!.start;
+    r.steps.slice(0, i).forEach((p, j) => {
+      if (!p.passive || !p.timer || t.steps.get(p.id)!.end <= start) return;
+      during[i]!.push(j);
+      meanwhile[j]!.push(i);
+    });
+  });
+  return { during, meanwhile };
+}
+
 const HEAT: Step["kind"][] = ["preheat", "cook", "simmer", "bake"];
 
 // The first step on the heat, when it starts 8 minutes or more in and the
