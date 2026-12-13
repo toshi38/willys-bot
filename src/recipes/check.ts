@@ -12,6 +12,10 @@ export interface Timeline {
   steps: Map<string, { start: number; end: number }>;
   // Waits where the cook stands idle although a later step could be done.
   idle: { step: string; waitsFor: string; minutes: number; couldDo: string }[];
+  // Passive parts that wait for a step they take nothing from, such as rice
+  // that goes on only once the stew is done, with the cook standing idle.
+  // Waiting for the oven to heat or to come free is not one of them.
+  needless: { step: string; waitsFor: string; minutes: number }[];
   // Passive parts that are done long before the step that needs them, such
   // as rice cooked half an hour before the curry. A hot oven can wait.
   early: { step: string; neededBy: string; minutes: number }[];
@@ -23,6 +27,18 @@ export interface Timeline {
 export function timeline(recipe: Recipe): Timeline {
   const steps = new Map<string, { start: number; end: number }>();
   const idle: Timeline["idle"] = [];
+  const needless: Timeline["needless"] = [];
+  const byId = new Map(recipe.steps.map((s) => [s.id, s]));
+  const measured = new Set(recipe.ingredients.filter((i) => i.qty !== undefined).map((i) => i.id));
+  // The measured ingredients a step and everything before it worked on.
+  const went = (id: string, into = new Set<string>(), seen = new Set<string>()): Set<string> => {
+    if (seen.has(id)) return into;
+    seen.add(id);
+    const s = byId.get(id);
+    for (const u of s?.uses ?? []) if (measured.has(u.ingredient)) into.add(u.ingredient);
+    for (const a of s?.after ?? []) went(a, into, seen);
+    return into;
+  };
   let free = 0;
   let active = 0;
   recipe.steps.forEach((s, i) => {
@@ -31,6 +47,12 @@ export function timeline(recipe: Recipe): Timeline {
     const start = Math.max(free, ready);
     if (start - free >= 3) {
       const waitsFor = deps.find((a) => steps.get(a)!.end === ready)!;
+      const dep = byId.get(waitsFor)!;
+      const from = went(waitsFor);
+      const shared = dep.kind === "preheat" || dep.kind === "rest" || (s.oven && dep.oven);
+      if (s.passive && !shared && !s.uses.some((u) => from.has(u.ingredient))) {
+        needless.push({ step: s.id, waitsFor, minutes: start - free });
+      }
       const couldDo = recipe.steps.slice(i + 1).find((l) => l.kind !== "serve" && l.kind !== "assemble" && (l.after ?? []).every((a) => steps.has(a) && steps.get(a)!.end <= free));
       if (couldDo) idle.push({ step: s.id, waitsFor, minutes: start - free, couldDo: couldDo.id });
     }
@@ -49,7 +71,7 @@ export function timeline(recipe: Recipe): Timeline {
     const gap = steps.get(needer.id)!.start - steps.get(s.id)!.end;
     if (gap >= 10) early.push({ step: s.id, neededBy: needer.id, minutes: gap });
   }
-  return { totalMinutes, activeMinutes: active, steps, idle, early };
+  return { totalMinutes, activeMinutes: active, steps, idle, needless, early };
 }
 
 // What the cook does at the same time, by step index. `during[i]` is the
@@ -154,7 +176,13 @@ export function recipeProblems(input: unknown, { timing = true }: { timing?: boo
   }
   if (!problems.length && timing) {
     const t = timeline(r);
+    for (const w of t.needless) {
+      problems.push(
+        `Step ${w.step} waits ${w.minutes} minutes for ${w.waitsFor}, but uses nothing from it. If it cooks on its own (rice, pasta, potatoes), take ${w.waitsFor} out of its after and start it while ${w.waitsFor} cooks, so both are done together. If it goes into the same pot, list what is in the pot in its uses.`,
+      );
+    }
     for (const w of t.idle) {
+      if (t.needless.some((n) => n.step === w.step)) continue;
       problems.push(`Step ${w.step} waits ${w.minutes} minutes for ${w.waitsFor} while nothing else happens: move step ${w.couldDo} into that wait.`);
     }
     for (const w of t.early) {

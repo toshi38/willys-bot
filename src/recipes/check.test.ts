@@ -30,6 +30,23 @@ test("the timeline overlaps passive steps and counts the cook's busy time", () =
   assert.deepEqual(t.early, []);
 });
 
+test("a side that waits for the main to finish, though it takes nothing from it, is sent back", () => {
+  const r = structuredClone(example);
+  r.steps.find((s) => s.id === "rice")!.after = ["curry"];
+  assert.deepEqual(timeline(r).needless, [{ step: "rice", waitsFor: "curry", minutes: 20 }]);
+  assert.deepEqual(recipeProblems(r), [
+    "Step rice waits 20 minutes for curry, but uses nothing from it. If it cooks on its own (rice, pasta, potatoes), take curry out of its after and start it while curry cooks, so both are done together. If it goes into the same pot, list what is in the pot in its uses.",
+  ]);
+  // The curry waits for the browning it puts back in, and a tray waits for
+  // the oven to heat or to come free: those are real.
+  assert.deepEqual(timeline(example).needless, []);
+  const bake = { id: "bake", kind: "bake" as const, text: "Bake.", uses: [{ ingredient: "squash" }], minutes: 1, timer: { minutes: 20, label: "Squash" }, passive: true, oven: { celsius: 200, fan: true }, after: ["preheat"] };
+  const preheat = { id: "preheat", kind: "preheat" as const, text: "Heat the oven.", uses: [], minutes: 1, timer: { minutes: 10, label: "Oven" }, passive: true, oven: { celsius: 200, fan: true } };
+  assert.deepEqual(timeline({ ...example, steps: [preheat, bake] }).needless, []);
+  const fish = { ...bake, id: "fish", uses: [{ ingredient: "chicken" }], after: ["bake"] };
+  assert.deepEqual(timeline({ ...example, steps: [preheat, bake, fish] }).needless, [], "a second tray waits for the oven");
+});
+
 test("a recipe that is not the right shape says which field is wrong", () => {
   const problems = recipeProblems({ ...example, steps: [{ id: "Bad Id", kind: "fry", text: "", minutes: 1 }] });
   assert.ok(problems.some((p) => p.startsWith("steps")), problems.join("\n"));

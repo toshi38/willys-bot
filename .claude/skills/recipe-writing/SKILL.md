@@ -79,7 +79,8 @@ Order the steps so the cook is never standing idle while something cooks:
    to fry), start it as a passive step, and cut the rest while it cooks. Do not cut
    everything before anything is cooking, unless it all goes into the pan at once.
 3. Cook the main part, and start the side parts (rice, pasta, potatoes) so they finish with
-   it, not half an hour before: rice goes on while the curry simmers.
+   it, not half an hour before and never after it: rice goes on while the curry simmers. A
+   side is not `after` the main, or the cook waits for the stew and then again for the rice.
 4. When a step must wait for a timer, put the next unrelated job (washing the salad, mixing the
    dressing, setting the table) into the wait, not after it.
 5. Finish with a `serve` step that is `after` every part it brings together.
@@ -102,7 +103,8 @@ step 2 (Beef)", with the timer's `label` in the brackets. So a passive step is o
 name when the steps to do meanwhile come straight after it.
 
 The checker walks the steps with one cook. It flags a wait of 3 minutes or more where a later
-step could have been done instead, a passive part that is ready 10 minutes or more before
+step could have been done instead, a passive part that waits for a step it takes nothing from (a step that adds to the pot lists
+what is in the pot, as the example's curry step lists the chicken), a passive part that is ready 10 minutes or more before
 the step that needs it, and 8 minutes or more of cutting before anything is on the heat when
 some of that cutting is for later.
 
