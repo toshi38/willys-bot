@@ -17,7 +17,8 @@ export interface Timeline {
   // Waiting for the oven to heat or to come free is not one of them.
   needless: { step: string; waitsFor: string; minutes: number }[];
   // Passive parts that are done long before the step that needs them, such
-  // as rice cooked half an hour before the curry. A hot oven can wait.
+  // as rice cooked half an hour before the curry. A hot oven can wait, and
+  // so can a part that keeps warm.
   early: { step: string; neededBy: string; minutes: number }[];
 }
 
@@ -54,8 +55,9 @@ export function timeline(recipe: Recipe): Timeline {
         needless.push({ step: s.id, waitsFor, minutes: start - free });
       }
       // A passive part that would be done long before the wait is over
-      // (rice, in the first minutes of a long stew) is better left for later.
-      const tooEarly = (l: Step) => l.passive && l.kind !== "preheat" && l.kind !== "rest" && free + l.minutes + (l.timer?.minutes ?? 0) + 10 <= start;
+      // (rice on the hob, in the first minutes of a long stew) is better left
+      // for later, unless it keeps warm.
+      const tooEarly = (l: Step) => l.passive && !l.keepsWarm && l.kind !== "preheat" && l.kind !== "rest" && free + l.minutes + (l.timer?.minutes ?? 0) + 10 <= start;
       const couldDo = recipe.steps.slice(i + 1).find((l) => l.kind !== "serve" && l.kind !== "assemble" && !tooEarly(l) && (l.after ?? []).every((a) => steps.has(a) && steps.get(a)!.end <= free));
       if (couldDo) idle.push({ step: s.id, waitsFor, minutes: start - free, couldDo: couldDo.id });
     }
@@ -68,7 +70,7 @@ export function timeline(recipe: Recipe): Timeline {
   const totalMinutes = Math.max(0, ...[...steps.values()].map((t) => t.end));
   const early: Timeline["early"] = [];
   for (const s of recipe.steps) {
-    if (!s.passive || s.kind === "preheat" || s.kind === "rest") continue;
+    if (!s.passive || s.keepsWarm || s.kind === "preheat" || s.kind === "rest") continue;
     const needer = recipe.steps.find((l) => l.after?.includes(s.id));
     if (!needer) continue;
     const gap = steps.get(needer.id)!.start - steps.get(s.id)!.end;

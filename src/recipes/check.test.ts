@@ -57,6 +57,15 @@ test("a long simmer is not asked to take in a side that would be done long befor
   r.steps.splice(at + 1, 0, { id: "squash", kind: "simmer", text: "Add the squash and simmer until soft.", uses: [{ ingredient: "squash" }, { ingredient: "chicken" }], minutes: 1, timer: { minutes: 18, label: "Squash" }, passive: true, after: ["curry"], heat: "low" });
   r.steps.at(-1)!.after = ["squash", "rice"];
   assert.deepEqual(recipeProblems(r), []);
+
+  // In a rice cooker it keeps warm, so it goes on as soon as the cook has a
+  // wait, and is sent back when it is left for later.
+  const rice = r.steps.find((s) => s.id === "rice")!;
+  rice.keepsWarm = true;
+  assert.deepEqual(recipeProblems(r), ["Step squash waits 60 minutes for curry while nothing else happens: move step rice into that wait."]);
+  r.steps.splice(r.steps.indexOf(rice), 1);
+  r.steps.splice(at + 1, 0, rice);
+  assert.deepEqual(recipeProblems(r), []);
 });
 
 test("a recipe that is not the right shape says which field is wrong", () => {

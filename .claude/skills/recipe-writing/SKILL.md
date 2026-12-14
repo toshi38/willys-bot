@@ -63,6 +63,10 @@ heat until golden on all sides, about 5 minutes."
   few minutes (meat browning in batches, tofu frying): its text says to turn it between the
   next steps. Leave it out for timers the cook stands over (a stir fry tossed all the time,
   onions stirred so they do not catch).
+- `keepsWarm: true` on a passive step whose food stays ready until serving once it is done:
+  rice in a rice cooker, a stew in a slow cooker. It can be started at any time, so put it in
+  the first wait the cook has, to get it out of the way. Use it only when the household has
+  that equipment; rice in a saucepan is timed to finish with the main.
 - `after` lists the earlier steps that must be finished, timers included, before this one can
   start: the browned chicken goes back into the sauce after both are done. Use it for every real
   dependency; a step without `after` can be done any time after the steps above it.

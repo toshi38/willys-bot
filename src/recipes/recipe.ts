@@ -48,6 +48,7 @@ export const Step = z.object({
   minutes: z.number().min(0).describe("Hands-on time for the step"),
   timer: Timer.optional().describe("Something to wait for after the hands-on part"),
   passive: z.boolean().optional().describe("The timer runs on its own and the cook moves on to the next steps"),
+  keepsWarm: z.boolean().optional().describe("Once done it stays ready until serving, such as rice in a rice cooker, so it can be started at any time"),
   after: z.array(id).optional().describe("Earlier steps that must be finished first, timers included"),
   heat: z.enum(["low", "medium", "high"]).optional(),
   oven: z.object({ celsius: z.number().int().positive(), fan: z.boolean() }).optional(),
